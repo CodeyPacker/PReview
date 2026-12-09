@@ -13,7 +13,8 @@
 .planning h2,
 .planning p,
 .guide h2,
-.location {
+.location,
+.progress {
   margin: 0;
 }
 
@@ -55,10 +56,6 @@
   align-items: center;
   flex-wrap: wrap;
   gap: var(--space-8);
-}
-
-.progress {
-  flex: 1;
 }
 
 .explanation {

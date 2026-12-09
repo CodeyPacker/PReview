@@ -1,4 +1,3 @@
-import { ToggleGroup } from '../components/ToggleGroup/ToggleGroup.tsx';
 import { cx } from '../lib/cx.ts';
 import { useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, LoaderCircle } from 'lucide-react';
@@ -149,13 +148,11 @@ export function TourGuide({
   onStep,
   atStop,
   layout,
-  onLayoutChange,
 }: {
   state: TourState;
   onStep: (index: number) => void;
   atStop: boolean;
   layout: 'split' | 'stacked';
-  onLayoutChange: (layout: 'split' | 'stacked') => void;
 }) {
   const [question, setQuestion] = useState('');
   const askInput = useRef<HTMLInputElement>(null);
@@ -176,30 +173,9 @@ export function TourGuide({
       className={cx(styles.guide, layout === 'split' && styles.split)}
       aria-label="AI guided tour"
     >
-      <div className={styles.controls}>
-        <span className={styles.progress}>
-          Stop {state.index + 1} of {tour.stops.length} · {stop.group || tour.title}
-        </span>
-        <ToggleGroup
-          aria-label="Tour layout"
-          size="sm"
-          value={layout}
-          onValueChange={onLayoutChange}
-          options={[
-            { value: 'split', label: 'Split' },
-            { value: 'stacked', label: 'Stacked' },
-          ]}
-        />
-        <Button
-          size="sm"
-          variant="plain"
-          onClick={state.close}
-          aria-keyshortcuts="Escape"
-          title="End tour (Esc)"
-        >
-          End tour
-        </Button>
-      </div>
+      <p className={styles.progress}>
+        Stop {state.index + 1} of {tour.stops.length} · {stop.group || tour.title}
+      </p>
       <div className={styles.explanation} key={state.index}>
         <h2>{stop.title}</h2>
         <p className={styles.location}>

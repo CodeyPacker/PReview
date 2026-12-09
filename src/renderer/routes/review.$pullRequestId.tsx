@@ -110,7 +110,9 @@ function ReviewPage() {
   const agentTask = agentTasks?.find((task) => task.pullRequestId === pullRequestId);
   const [filesWidth, setFilesWidth] = useState(300);
   const [resizingFiles, setResizingFiles] = useState(false);
-  const [tourLayout, setTourLayout] = useState<'split' | 'stacked'>('stacked');
+  const [tourLayout, setTourLayout] = useState<'split' | 'stacked'>('split');
+  // A tour has its own diff layout, so it starts unified and leaves the review's as it was.
+  const [tourMode, setTourMode] = useState<DiffMode>('unified');
   const [reviewOpen, setReviewOpen] = useState(false);
   const [agentReviewOpen, setAgentReviewOpen] = useState(false);
   const [findingsOpen, setFindingsOpen] = useState(false);
@@ -262,7 +264,8 @@ function ReviewPage() {
   }, [restoredUnified, setFilesCollapsed]);
 
   function changeMode(next: DiffMode) {
-    setMode(next);
+    if (tourStop) setTourMode(next);
+    else setMode(next);
     setFilesCollapsed(next === 'split');
   }
   const changedSelection =
@@ -403,7 +406,7 @@ function ReviewPage() {
   );
 
   const unifiedOnly = selected?.status === 'added' || unchanged;
-  const effectiveMode = unifiedOnly ? 'unified' : mode;
+  const effectiveMode = unifiedOnly ? 'unified' : tourStop ? tourMode : mode;
   // Generated and large files wait for the reviewer, so their diffs are not read before then.
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(new Set());
   const collapsedReason =
@@ -564,6 +567,18 @@ function ReviewPage() {
           <Button size="sm" iconStart={<RefreshCw aria-hidden />} onClick={showNewCommits}>
             Show new commits
           </Button>
+        )}
+        {changesActive && tourStop && (
+          <ToggleGroup
+            aria-label="Tour layout"
+            size="sm"
+            value={tourLayout}
+            onValueChange={setTourLayout}
+            options={[
+              { value: 'split', label: 'Split' },
+              { value: 'stacked', label: 'Stacked' },
+            ]}
+          />
         )}
         <Button
           size="sm"
@@ -833,7 +848,6 @@ function ReviewPage() {
                     <TourGuide
                       state={tour}
                       layout={tourLayout}
-                      onLayoutChange={setTourLayout}
                       atStop={selected?.path === tourStop.file && !readOnlyView}
                       onStep={stepTour}
                     />

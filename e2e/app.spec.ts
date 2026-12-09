@@ -4110,8 +4110,9 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await divider.dblclick();
       await expect(divider).toHaveAttribute('aria-valuenow', '300');
       await expect.poll(async () => Math.round((await tree.boundingBox())?.width ?? 0)).toBe(300);
-      const layout = guide.getByRole('radiogroup', { name: 'Tour layout' });
-      await layout.getByRole('radio', { name: 'Split', exact: true }).click();
+      const layout = page.getByRole('radiogroup', { name: 'Tour layout' });
+      await expect(layout.getByRole('radio', { name: 'Split', exact: true })).toBeChecked();
+      await expect(page.getByRole('radio', { name: 'Unified', exact: true })).toBeChecked();
       const editor = page.locator('[data-review-diff]');
       await expect
         .poll(async () => {
@@ -4194,9 +4195,12 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await page.keyboard.press('Escape');
       await expect(page.getByRole('menu')).toBeHidden();
       await expect(guide).toBeVisible();
-      await guide.getByRole('button', { name: 'End tour', exact: true }).focus();
+      await page.getByRole('button', { name: 'Exit tour', exact: true }).focus();
       await page.keyboard.press('Escape');
       await expect(guide).toHaveCount(0);
+      await expect(layout).toHaveCount(0);
+      // The review keeps its own diff layout.
+      await expect(page.getByRole('radio', { name: 'Split', exact: true })).toBeChecked();
       await expect(tree.getByRole('heading', { name: 'In the tour' })).toHaveCount(0);
       await expect(tree.getByRole('heading', { name: 'Other changed files' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'Start tour', exact: true })).toBeVisible();
