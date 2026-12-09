@@ -2,13 +2,15 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import { CircleAlert } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { agentIsBusy } from '../app/agentStatus.ts';
+import { ClosePullRequestDialog } from '../app/ClosePullRequestDialog.tsx';
 import { filterPullRequests } from '../app/filterPullRequests.ts';
-import { PageHeader } from '../app/PageHeader.tsx';
+import { groupPullRequests } from '../app/groupPullRequests.ts';
 import { PullRequestList } from '../app/PullRequestList.tsx';
 import { PullRequestSummary } from '../app/PullRequestSummary.tsx';
 import { repositoryName } from '../app/repositoryName.ts';
 import { useAgentTasks } from '../hooks/useAgentTasks.ts';
-import { useGitHubAuth } from '../hooks/useGitHubAuth.ts';
+import { findAccount, useGitHubAuth } from '../hooks/useGitHubAuth.ts';
 import { usePullRequests, useRefreshPullRequests } from '../hooks/usePullRequests.ts';
 import { useRepositories } from '../hooks/useRepositories.ts';
 import styles from './inbox.module.css';
@@ -26,6 +28,8 @@ function InboxPage() {
   const [repositoryValue, setRepositoryValue] = useState(ALL_REPOSITORIES);
   const navigate = useNavigate();
   const [selectedId, setSelectedId] = useState<number>();
+  // The pull request the close dialog asks about, and the one to select once it is gone.
+  const [closing, setClosing] = useState<{ id: number; number: number; nextId?: number }>();
   const { data: agentTasks } = useAgentTasks();
   // The list is newest first, so the first task seen for a pull request is its latest.
   const latestTasks = useMemo(() => {
@@ -64,15 +68,30 @@ function InboxPage() {
   ];
 
   const allPullRequests = pullRequestState?.pullRequests;
-  const pullRequests = useMemo(
+  const groups = useMemo(
     () =>
-      filterPullRequests(allPullRequests ?? [], repositoryNames, {
-        search,
-        repositoryId: repositoryValue === ALL_REPOSITORIES ? undefined : Number(repositoryValue),
-      }),
+      groupPullRequests(
+        filterPullRequests(allPullRequests ?? [], repositoryNames, {
+          search,
+          repositoryId: repositoryValue === ALL_REPOSITORIES ? undefined : Number(repositoryValue),
+        }),
+      ),
     [allPullRequests, repositoryNames, search, repositoryValue],
   );
-  const selected = pullRequests.find((pull) => pull.id === selectedId) ?? pullRequests[0];
+  // In the order the list shows them.
+  const pullRequests = groups.flatMap((group) => group.pullRequests);
+  // The list drops a closed pull request before the dialog hears back, so nextId steps in.
+  const selected =
+    pullRequests.find((pull) => pull.id === selectedId) ??
+    pullRequests.find((pull) => pull.id === closing?.nextId) ??
+    pullRequests[0];
+  const reviewer = findAccount(
+    auth,
+    monitored.find((repository) => repository.id === selected?.repositoryId)?.account?.login,
+  );
+  const ownPullRequest =
+    reviewer !== undefined &&
+    reviewer.login.toLowerCase() === selected?.author?.login.toLowerCase();
   const errors = pullRequestState?.errors ?? [];
 
   let emptyMessage = 'No pull requests match.';
@@ -86,26 +105,20 @@ function InboxPage() {
 
   return (
     <div className={styles.page}>
-      <div className={styles.top}>
-        <PageHeader
-          title="Inbox"
-          description="Review pull requests, track progress, and collaborate with AI agents."
-        />
-        {errors.length > 0 && (
-          <ul className={styles.errors} role="alert">
-            {errors.map(({ repositoryId, message }) => (
-              <li key={repositoryId} className={styles.error}>
-                <CircleAlert aria-hidden />
-                {repositoryNames.get(repositoryId) ?? 'Repository'}: {message}
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
+      {errors.length > 0 && (
+        <ul className={styles.errors} role="alert">
+          {errors.map(({ repositoryId, message }) => (
+            <li key={repositoryId} className={styles.error}>
+              <CircleAlert aria-hidden />
+              {repositoryNames.get(repositoryId) ?? 'Repository'}: {message}
+            </li>
+          ))}
+        </ul>
+      )}
       <div className={styles.workspace}>
         <PullRequestList
-          className={styles.list}
-          pullRequests={pullRequests}
+          groups={groups}
+          openCount={allPullRequests?.length}
           repositoryNames={repositoryNames}
           agentStatuses={agentStatuses}
           emptyMessage={emptyMessage}
@@ -120,7 +133,6 @@ function InboxPage() {
           onRefresh={() => refresh()}
         />
         <PullRequestSummary
-          className={styles.summary}
           pullRequest={selected}
           repositoryName={selected && repositoryNames.get(selected.repositoryId)}
           agentTask={selected && latestTasks.get(selected.id)}
@@ -132,8 +144,33 @@ function InboxPage() {
               });
             }
           }}
+          onClose={
+            selected && ownPullRequest
+              ? () => {
+                  const index = pullRequests.indexOf(selected);
+                  const next = pullRequests[index + 1] ?? pullRequests[index - 1];
+                  setSelectedId(selected.id);
+                  setClosing({ id: selected.id, number: selected.number, nextId: next?.id });
+                }
+              : undefined
+          }
         />
       </div>
+      {closing && (
+        <ClosePullRequestDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setClosing(undefined);
+          }}
+          pullRequestId={closing.id}
+          number={closing.number}
+          agentBusy={agentIsBusy(latestTasks.get(closing.id))}
+          onClosed={() => {
+            setSelectedId(closing.nextId);
+            setClosing(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

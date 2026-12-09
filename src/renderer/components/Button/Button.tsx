@@ -5,12 +5,13 @@ import { cx } from '../../lib/cx.ts';
 import { toneClass, type Tone } from '../../styles/tones.ts';
 import styles from './Button.module.css';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'outline' | 'tinted' | 'plain';
+export type ButtonVariant =
+  'primary' | 'destructive' | 'secondary' | 'outline' | 'tinted' | 'plain';
 export type ButtonSize = 'sm' | 'md' | 'lg';
 
 export interface ButtonProps extends Omit<ComponentProps<typeof BaseButton>, 'className'> {
-  // primary: the one main action in a region. outline + tone: review verdicts and
-  // destructive actions. tinted: soft toggles. plain: inline links like "View All".
+  // primary: the one main action in a region. destructive: solid red, beside a primary.
+  // outline + tone: review verdicts and quieter destructive actions. tinted: soft toggles. plain: inline links like "View All".
   variant?: ButtonVariant;
   // Colors outline, tinted and plain buttons. Primary is always the accent.
   tone?: Tone;

@@ -32,6 +32,9 @@
   --success-soft: #e2f6ec; /* Approved and Resolved pill fill, success icon tiles. */
   --danger: #c2252c; /* Danger text: deletions (-28), Bug, Changes Requested, destructive buttons. */
   --danger-fill: #ee4447; /* Notification dot, danger count badge, bug icon. Not for small text. */
+  --danger-solid: #c2252c; /* Destructive button fill, the same in both themes. Text on it is `on-danger`. */
+  --danger-solid-hover: #a81e25; /* Hover state of `danger-solid` fills. */
+  --on-danger: #ffffff; /* Text and icons on `danger-solid`. */
   --danger-soft: #fdebec; /* Changes Requested pill, bug icon tile, danger tinted button. */
   --warning: #a35406; /* Warning text: In Progress, Improvement, pending XP. */
   --warning-fill: #f5a524; /* Lightbulb icon, warning progress. Not for text. */

@@ -36,6 +36,8 @@ export const Destructive: Story = {
   },
 };
 
+export const DestructiveSolid: Story = { args: { variant: 'destructive', children: 'Close' } };
+
 export const Tinted: Story = { args: { variant: 'tinted', children: 'Write' } };
 
 export const Plain: Story = {

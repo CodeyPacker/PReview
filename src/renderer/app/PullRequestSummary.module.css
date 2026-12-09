@@ -1,35 +1,198 @@
 /* Pull request summary. Read values from tokens.css custom properties only. */
 
-.empty,
-.detail {
+.panel {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.muted {
   margin: 0;
   color: var(--ink-secondary);
   font: 400 var(--text-md) / 18px var(--font-sans);
 }
 
-.author {
+.header {
   display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-16) var(--space-24);
+  padding-bottom: var(--space-20);
+  border-bottom: 1px solid var(--border);
+}
+
+.heading {
+  display: grid;
+  flex: 1 1 320px;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4) var(--space-16);
+  color: var(--ink-secondary);
+  font: 400 var(--text-md) / 20px var(--font-sans);
+  overflow-wrap: anywhere;
+}
+
+.title {
+  margin: 0;
+  font: 700 var(--text-2xl) / 34px var(--font-display);
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.branch {
+  padding: var(--space-2) var(--space-6);
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  font: 400 var(--text-sm) / 1 var(--font-mono);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-8);
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: var(--space-8) var(--space-16);
-  margin: 0;
-  font: 400 var(--text-md) / 18px var(--font-sans);
-}
-
-.facts dt {
+.github {
+  padding: var(--space-6) var(--space-4);
+  border-radius: var(--radius-xs);
   color: var(--ink-secondary);
+  font: 400 var(--text-base) / 20px var(--font-sans);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.facts dd {
+.github:hover {
+  color: var(--ink);
+}
+
+.github:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.scroll {
+  container-type: inline-size;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* One column: the agent, which may be waiting for you, then the description and changes. */
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-24) var(--space-32);
+}
+
+/* Two columns: the description beside the agent and changes. */
+@container (min-width: 680px) {
+  .body {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .description {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+
+  .body > .agent,
+  .changes {
+    grid-column: 2;
+  }
+}
+
+.description {
+  max-width: 720px;
+  min-width: 0;
+  font: 400 var(--text-base) / 22px var(--font-sans);
+}
+
+.description > div {
+  gap: var(--space-12);
+}
+
+.body > .agent {
+  align-content: start;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.changes {
+  display: grid;
+  align-content: start;
+  gap: var(--space-24);
+  min-width: 0;
+}
+
+.section {
+  display: grid;
+  gap: var(--space-8);
+  min-width: 0;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+}
+
+.sectionHeader h3 {
   margin: 0;
+}
+
+.rows {
+  display: grid;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--surface-sunken);
+  font: 400 var(--text-md) / 20px var(--font-sans);
+  list-style: none;
+}
+
+.rows > li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding-block: var(--space-6);
+}
+
+.rows > li > :first-child {
+  min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.mono {
+.path {
   font-family: var(--font-mono);
+}
+
+.folder,
+.sha,
+.rows > .more {
+  color: var(--ink-secondary);
+}
+
+.sha {
+  flex: none;
+  font-family: var(--font-mono);
+}
+
+.loadError {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  font: 400 var(--text-md) / 18px var(--font-sans);
+}
+
+.loadError p {
+  margin: 0;
 }
