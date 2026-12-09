@@ -114,6 +114,16 @@ export interface ProviderCommitChanges {
   files: ProviderChangedFile[];
 }
 
+export interface NewPullRequest {
+  title: string;
+  // The description. Can be empty.
+  body: string;
+  // A branch that is already pushed.
+  headBranch: string;
+  baseBranch: string;
+  draft: boolean;
+}
+
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
 // Every method takes the repository first, so a provider with several accounts can send each
@@ -122,6 +132,12 @@ export interface GitProvider {
   // Open pull requests whose branch is in the same repository. Fork-origin pull requests are
   // left out, because the MVP does not review them.
   getPullRequests(repositoryFullName: string): Promise<ProviderPullRequest[]>;
+  // Opens a pull request. Resolves with the open one when the branch already has it. Rejects
+  // with the provider's explanation when the provider refuses.
+  createPullRequest(
+    repositoryFullName: string,
+    pullRequest: NewPullRequest,
+  ): Promise<ProviderPullRequest>;
   // The pull request's current head commit and base branch.
   getPullRequestRefs(repositoryFullName: string, number: number): Promise<ProviderPullRequestRefs>;
   // The files a pull request changes, in the order the provider lists them.

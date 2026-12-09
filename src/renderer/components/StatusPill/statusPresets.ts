@@ -6,6 +6,7 @@ import {
   Clock,
   GitMerge,
   GitPullRequest,
+  Laptop,
   MessageSquare,
   Lock,
   RefreshCw,
@@ -36,6 +37,8 @@ export const statusPresets = {
   'changes-requested': { tone: 'danger', icon: CircleX, label: 'Changes Requested' },
   approved: { tone: 'success', icon: CircleCheck, label: 'Approved' },
   completed: { tone: 'neutral', icon: CircleCheck, label: 'Completed' },
+  // A branch on this computer that isn't a pull request yet.
+  local: { tone: 'info', icon: Laptop, label: 'Local' },
   // GitHub PR state.
   open: { tone: 'success', icon: GitPullRequest, label: 'Open' },
   merged: { tone: 'accent', icon: GitMerge, label: 'Merged' },

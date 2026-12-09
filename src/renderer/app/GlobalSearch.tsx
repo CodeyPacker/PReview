@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { SearchField } from '../components/SearchField/SearchField.tsx';
 import { usePullRequests } from '../hooks/usePullRequests.ts';
 import { useRepositories } from '../hooks/useRepositories.ts';
-import { repositoryName } from './repositoryName.ts';
+import { pullRequestLabel, repositoryName } from './repositoryName.ts';
 import styles from './GlobalSearch.module.css';
 
 export function GlobalSearch() {
@@ -19,7 +19,7 @@ export function GlobalSearch() {
   const matches =
     pulls?.pullRequests
       .filter((pull) =>
-        `${pull.title} #${pull.number} ${names.get(pull.repositoryId) ?? ''} ${pull.headBranch}`
+        `${pull.title} ${pullRequestLabel(pull, names.get(pull.repositoryId))} ${pull.headBranch}`
           .toLowerCase()
           .includes(term),
       )
@@ -66,7 +66,7 @@ export function GlobalSearch() {
                 >
                   <span>{pull.title}</span>
                   <span className={styles.meta}>
-                    {names.get(pull.repositoryId) ?? 'Repository'} #{pull.number}
+                    {pullRequestLabel(pull, names.get(pull.repositoryId))}
                   </span>
                 </Link>
               </li>

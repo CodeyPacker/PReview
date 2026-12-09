@@ -89,6 +89,8 @@ export const agentTaskSchema = z.object({
       checks: z.array(agentCheckSchema),
     })
     .nullable(),
+  // What the agent changed in the user's own folder, for a local review. Null until it ends.
+  edits: z.object({ files: z.number().int(), undone: z.boolean() }).nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable(),
   finishedAt: z.string().nullable(),

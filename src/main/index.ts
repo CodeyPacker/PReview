@@ -40,6 +40,7 @@ import { clearAccountRepositories } from './services/github/repository-accounts.
 import { GitHubClient } from './providers/github/client.ts';
 import { GitHubProvider } from './providers/github/provider.ts';
 import { RoutingProvider } from './providers/routing.ts';
+import { LocalReviews } from './services/local-reviews/local-reviews.ts';
 import { PullRequestFiles } from './services/pull-requests/files.ts';
 import { RepositorySearch } from './services/pull-requests/repository-search.ts';
 import { PullRequestReviews } from './services/pull-requests/reviews.ts';
@@ -464,14 +465,16 @@ void app.whenReady().then(async () => {
     removed: (login) => clearAccountRepositories(db, login),
   });
   void github.verify();
-  const pullRequestFiles = new PullRequestFiles({ db, provider });
+  const notify = (title: string, body: string) => notifier.notify('agent', title, body);
+  const localReviews = new LocalReviews({ db, provider, notify, log });
+  const pullRequestFiles = new PullRequestFiles({ db, provider, local: localReviews });
   const pullRequestReviews = new PullRequestReviews({
     db,
     provider,
+    local: localReviews,
     notify: (title, body) => notifier.notify('review', title, body),
     log,
   });
-  const notify = (title: string, body: string) => notifier.notify('agent', title, body);
   const repositorySearch = new RepositorySearch({ db, provider, git: runGit, grep: runGitGrep });
   // Fetching a pull request's branch can take a while on a large repository.
   const worktrees = new AgentWorktrees({
@@ -484,7 +487,19 @@ void app.whenReady().then(async () => {
     db,
     provider,
     agent: new ClaudeAgent(() => getSettings(db)),
-    worktrees,
+    worktrees: {
+      open: async (pullRequestId, headSha, taskId) =>
+        (await localReviews.openFolder(pullRequestId, taskId)) ??
+        worktrees.open(pullRequestId, headSha, taskId),
+      release: async (taskId) => {
+        worktrees.release(taskId);
+        await localReviews
+          .closeFolder(taskId)
+          .catch((error: unknown) => log.warn('Could not save the edits of an agent', error));
+      },
+      releaseAll: () => worktrees.releaseAll(),
+    },
+    local: localReviews,
     notify,
     log,
     limit: () => getSettings(db).agentLimit,
@@ -494,6 +509,8 @@ void app.whenReady().then(async () => {
       } catch (error) {
         log.warn('Could not validate findings', error);
       }
+      // A local review's edits stay in the user's folder.
+      if (localReviews.finished(taskId, report)) return;
       void agentPublisher
         .afterRun(taskId, report)
         .catch((error: unknown) => log.warn('Could not push agent changes', error));
@@ -555,6 +572,7 @@ void app.whenReady().then(async () => {
     github,
     discovery,
     pullRequests,
+    localReviews,
     pullRequestFiles,
     pullRequestReviews,
     repositorySearch,
@@ -564,6 +582,7 @@ void app.whenReady().then(async () => {
   });
   void discovery.scan();
   pullRequests.start();
+  localReviews.start();
   agentRunner.recover();
   agentRunner.wake();
   agentPublisher.start();
@@ -599,6 +618,7 @@ void app.whenReady().then(async () => {
     agentRunner.shutdown();
     agentPublisher.stop();
     pullRequests.stop();
+    localReviews.stop();
     backups.stop();
     clearInterval(queuedReviewsTimer);
     connectivity.stop();

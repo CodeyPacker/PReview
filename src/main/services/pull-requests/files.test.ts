@@ -36,6 +36,7 @@ const BASE = 'b'.repeat(40);
 function setup(contents: Record<string, string | undefined> = {}) {
   const provider = {
     getPullRequests: vi.fn(),
+    createPullRequest: vi.fn(),
     getPullRequestRefs: vi
       .fn<GitProvider['getPullRequestRefs']>()
       .mockResolvedValue({ headSha: HEAD, baseBranch: 'main' }),

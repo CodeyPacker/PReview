@@ -20,19 +20,25 @@ import { getFindingScreenshot } from '../pull-requests/findings.ts';
 import { readFileInside } from '../../security/read-inside.ts';
 import { cancelQuestions, createQuestion, recordActivity, saveAnswers } from './activity.ts';
 import {
-  AGENT_INSTRUCTIONS,
+  agentInstructions,
   dependencySetup,
   fileDiff,
   loadTaskContext,
   taskPrompt,
 } from './context.ts';
+import type { LocalReviews } from '../local-reviews/local-reviews.ts';
 import type { AgentWorktrees } from './worktrees.ts';
 
 export interface AgentRunnerDeps {
   db: DatabaseSync;
   provider: GitProvider;
   agent: AgentProvider;
-  worktrees: Pick<AgentWorktrees, 'open' | 'release' | 'releaseAll'>;
+  // Opens the folder an agent works in: a separate copy, or the user's own for a local review.
+  worktrees: Pick<AgentWorktrees, 'open' | 'releaseAll'> & {
+    release: (taskId: number) => void | Promise<void>;
+  };
+  // Reads the code of local reviews.
+  local?: Pick<LocalReviews, 'reader'>;
   // Shows a system notification.
   notify: (title: string, body: string) => void;
   log: Pick<typeof appLog, 'warn'>;
@@ -273,9 +279,13 @@ export class AgentRunner {
       } else {
         try {
           resumed = task.session_id !== null;
-          result = await this.runAgent(task, await realpath(opened.path));
+          result = await this.runAgent(
+            task,
+            await realpath(opened.path),
+            opened.ownFolder ?? false,
+          );
         } finally {
-          this.deps.worktrees.release(taskId);
+          await this.deps.worktrees.release(taskId);
         }
       }
     } catch (error) {
@@ -284,8 +294,13 @@ export class AgentRunner {
     if (!this.closing) this.record(task, result, resumed);
   }
 
-  private async runAgent(task: TaskRow, worktree: string): Promise<AgentRunResult> {
-    const context = await loadTaskContext(this.deps.db, this.deps.provider, task.id);
+  private async runAgent(
+    task: TaskRow,
+    worktree: string,
+    ownFolder: boolean,
+  ): Promise<AgentRunResult> {
+    const { db, provider, local } = this.deps;
+    const context = await loadTaskContext(db, provider, task.id, local);
     // The pull request decides what CLAUDE.md is, so a symlink out of the worktree is ignored.
     const repositoryInstructions = (
       (await readFileInside(worktree, 'CLAUDE.md'))?.toString('utf8') ?? ''
@@ -305,7 +320,8 @@ export class AgentRunner {
       prompt +=
         '\n\nAn earlier attempt may have left changes in this folder. Check them before redoing anything.';
     }
-    const setup = resume ? null : dependencySetup(worktree);
+    // Installing could replace the packages the user works with.
+    const setup = resume || ownFolder ? null : dependencySetup(worktree);
     if (setup) prompt += `\n\n${setup}`;
     if (this.stopping.has(task.id)) return { status: 'stopped' };
     this.activity(task.id, {
@@ -318,12 +334,14 @@ export class AgentRunner {
     });
 
     const sessionId = task.session_id ?? randomUUID();
+    const instructions = agentInstructions(ownFolder);
     const run = await this.deps.agent.start({
       worktree,
+      ownFolder,
       prompt,
       instructions: repositoryInstructions
-        ? `${AGENT_INSTRUCTIONS}\n\nThe repository's own instructions (CLAUDE.md):\n\n${repositoryInstructions}`
-        : AGENT_INSTRUCTIONS,
+        ? `${instructions}\n\nThe repository's own instructions (CLAUDE.md):\n\n${repositoryInstructions}`
+        : instructions,
       sessionId,
       resume,
       getFileDiff: (path) => fileDiff(context.files, path),

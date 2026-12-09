@@ -45,6 +45,19 @@ export async function isInside(root: string, path: string): Promise<boolean> {
   return inside === '' || (!inside.startsWith('..') && !isAbsolute(inside));
 }
 
+const WRITE_TOOLS = ['Edit', 'Write', 'MultiEdit'];
+
+// Whether `path` is Git's own folder or file, or inside it. A hook written there would run as
+// the user, outside the sandbox. Case is ignored, as macOS and Windows do.
+async function isGitPath(root: string, path: string): Promise<boolean> {
+  const wanted = resolve(root, path);
+  return [wanted, await realPathOf(wanted)].some((candidate) =>
+    relative(root, candidate)
+      .split(/[\\/]/)
+      .some((part) => part.toLowerCase() === '.git'),
+  );
+}
+
 function pathsIn(input: Record<string, unknown>): string[] {
   return [input.file_path, input.path, input.notebook_path].filter(
     (value): value is string => typeof value === 'string' && value.length > 0,
@@ -83,6 +96,8 @@ export function createToolGate({
     for (const path of pathsIn(input)) {
       if (!(await isInside(root, localPath(path))))
         return { behavior: 'deny', message: `Access outside the worktree is not allowed: ${path}` };
+      if (WRITE_TOOLS.includes(tool) && (await isGitPath(root, localPath(path))))
+        return { behavior: 'deny', message: `Git's own files can't be changed: ${path}` };
     }
     if (tool === 'Bash' && input.dangerouslyDisableSandbox)
       return { behavior: 'deny', message: 'Commands must run inside the sandbox.' };

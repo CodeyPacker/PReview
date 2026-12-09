@@ -7,6 +7,7 @@ import {
   type FindingCategory,
 } from '../../../shared/contracts/review-findings.ts';
 import { agentReportSchema } from '../../agents/provider.ts';
+import type { LocalReviews } from '../local-reviews/local-reviews.ts';
 import type {
   GitProvider,
   ProviderFilePatch,
@@ -15,6 +16,8 @@ import type {
 
 // Everything a fresh agent needs to work on one submitted review.
 export interface TaskContext {
+  // Whether the review is of a branch on this computer, with no pull request.
+  local: boolean;
   repository: string;
   number: number;
   title: string;
@@ -38,16 +41,31 @@ export interface TaskContext {
   earlierRuns: string[];
 }
 
-// Rules every agent gets, on top of Claude Code's own.
-export const AGENT_INSTRUCTIONS = [
+// Rules every agent gets, on top of Claude Code's own. ownFolder: it works in the user's own
+// folder on a local review, and not in a copy of a pull request.
+export const agentInstructions = (ownFolder: boolean) =>
+  [...(ownFolder ? OWN_FOLDER_RULES : PULL_REQUEST_RULES), QUESTION_RULE].join('\n');
+
+const PULL_REQUEST_RULES = [
   'You are working on review feedback for a pull request in PReview.',
   'Work only in the current folder. It is a checkout of the pull request at the reviewed commit.',
   'Do not commit, push or change branches. PReview commits and pushes your changes.',
   'Git is not available, and the network only reaches the npm and Yarn registries. Use the get_file_diff tool to see what the pull request changed in a file.',
   'Make the fix first. Then search for tests that cover what you changed, before installing anything.',
   'If tests cover it, run only those tests, not the whole suite. If none do, do not install dependencies or run tests. CI checks every pushed commit.',
-  'If an item is unclear or needs a decision from the reviewer, ask with the AskUserQuestion tool and wait for the answer. Mark it needs_input with your question only if you get no answer.',
-].join('\n');
+];
+
+const OWN_FOLDER_RULES = [
+  'You are working on review feedback for a local branch in PReview. It has no pull request yet.',
+  "Work only in the current folder. It is the user's own folder, with changes that are not committed. Change only what the feedback needs, and never undo or delete their other changes.",
+  'Do not commit, push or change branches. Your edits stay uncommitted for the user to review.',
+  'Git is not available. Use the get_file_diff tool to see what the branch changed in a file.',
+  'Make the fix first. Then search for tests that cover what you changed. If there are some, run only those, not the whole suite.',
+  'Do not install, update or remove dependencies. If a test cannot run without that, say so in your summary.',
+];
+
+const QUESTION_RULE =
+  'If an item is unclear or needs a decision from the reviewer, ask with the AskUserQuestion tool and wait for the answer. Mark it needs_input with your question only if you get no answer.';
 
 export class TaskNotFoundError extends Error {}
 
@@ -56,6 +74,7 @@ export async function loadTaskContext(
   db: DatabaseSync,
   provider: GitProvider,
   taskId: number,
+  local?: Pick<LocalReviews, 'reader'>,
 ): Promise<TaskContext> {
   const row = db
     .prepare(
@@ -84,14 +103,25 @@ export async function loadTaskContext(
         github_name: string | null;
       }
     | undefined;
-  if (!row?.github_owner || !row.github_name) throw new TaskNotFoundError('Task not found.');
-  const repository = `${row.github_owner}/${row.github_name}`;
+  const reader = row && (await local?.reader(row.pull_request_id));
+  const version = reader?.current;
+  if (!row || (!version && (!row.github_owner || !row.github_name))) {
+    throw new TaskNotFoundError('Task not found.');
+  }
+  const repository =
+    row.github_owner && row.github_name ? `${row.github_owner}/${row.github_name}` : '';
   const comments = JSON.parse(row.comments) as ProviderReviewComment[];
 
-  const [details, threads] = await Promise.all([
-    provider.getPullRequestDetails(repository, row.number),
-    provider.getReviewThreads(repository, row.number),
-  ]);
+  const [details, threads] =
+    reader && version
+      ? [
+          { description: '', files: await reader.changesBetween(version.mergeBase, row.head_sha) },
+          [],
+        ]
+      : await Promise.all([
+          provider.getPullRequestDetails(repository, row.number),
+          provider.getReviewThreads(repository, row.number),
+        ]);
   const findings = db
     .prepare(
       `SELECT f.category, f.description, f.steps,
@@ -124,6 +154,7 @@ export async function loadTaskContext(
         comment.body === thread.comments[0]?.body,
     );
   return {
+    local: version !== undefined && version !== null,
     repository,
     number: row.number,
     title: row.title,
@@ -164,7 +195,9 @@ function lines(startLine: number | null, line: number | null): string {
 // their diffs, which the agent asks for with get_file_diff when it needs them.
 export function taskPrompt(context: TaskContext): string {
   const sections = [
-    `# Task\n\nAddress the review feedback on pull request ${context.repository}#${context.number}, "${context.title}".\n${context.url}\nBranch ${context.headBranch} at ${context.headSha}, into ${context.baseBranch}.`,
+    context.local
+      ? `# Task\n\nAddress the review feedback on the local branch ${context.headBranch}, compared with ${context.baseBranch}. Some of its changes may not be committed.`
+      : `# Task\n\nAddress the review feedback on pull request ${context.repository}#${context.number}, "${context.title}".\n${context.url}\nBranch ${context.headBranch} at ${context.headSha}, into ${context.baseBranch}.`,
   ];
   if (context.description) sections.push(`## Description\n\n${context.description}`);
   sections.push(
@@ -220,7 +253,7 @@ export function taskPrompt(context: TaskContext): string {
   }
   if (context.earlierRuns.length > 0) {
     sections.push(
-      `## Earlier agent runs on this pull request\n\n${context.earlierRuns
+      `## Earlier agent runs on this ${context.local ? 'branch' : 'pull request'}\n\n${context.earlierRuns
         .map((summary) => `- ${summary}`)
         .join('\n')}`,
     );
@@ -275,7 +308,7 @@ export function dependencySetup(worktree: string): string | null {
 // What get_file_diff answers for a path.
 export function fileDiff(files: ProviderFilePatch[], path: string): string {
   const file = files.find((item) => item.path === path || item.previousPath === path);
-  if (!file) return `${path} is not changed by this pull request.`;
-  if (file.patch === null) return `GitHub shows no diff for ${file.path}. Read the file instead.`;
+  if (!file) return `${path} is not changed in this review.`;
+  if (file.patch === null) return `There is no diff for ${file.path}. Read the file instead.`;
   return `${file.path}\n${file.patch}`;
 }

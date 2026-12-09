@@ -18,7 +18,7 @@ export function filterPullRequests(
     if (!query) return true;
     return [
       pull.title,
-      `#${pull.number}`,
+      pull.local ? undefined : `#${pull.number}`,
       pull.author?.login,
       repositoryNames.get(pull.repositoryId),
     ]

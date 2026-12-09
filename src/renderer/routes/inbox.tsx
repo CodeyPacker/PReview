@@ -8,6 +8,8 @@ import { filterPullRequests } from '../app/filterPullRequests.ts';
 import { groupPullRequests } from '../app/groupPullRequests.ts';
 import { PullRequestList } from '../app/PullRequestList.tsx';
 import { PullRequestSummary } from '../app/PullRequestSummary.tsx';
+import { RemoveLocalReviewDialog } from '../app/RemoveLocalReviewDialog.tsx';
+import { ReviewBranchDialog } from '../app/ReviewBranchDialog.tsx';
 import { repositoryName } from '../app/repositoryName.ts';
 import { useAgentTasks } from '../hooks/useAgentTasks.ts';
 import { findAccount, useGitHubAuth } from '../hooks/useGitHubAuth.ts';
@@ -30,6 +32,9 @@ function InboxPage() {
   const [selectedId, setSelectedId] = useState<number>();
   // The pull request the close dialog asks about, and the one to select once it is gone.
   const [closing, setClosing] = useState<{ id: number; number: number; nextId?: number }>();
+  const [pickingBranch, setPickingBranch] = useState(false);
+  // The local review the remove dialog asks about.
+  const [removing, setRemoving] = useState<{ id: number; branch: string }>();
   const { data: agentTasks } = useAgentTasks();
   // The list is newest first, so the first task seen for a pull request is its latest.
   const latestTasks = useMemo(() => {
@@ -47,6 +52,7 @@ function InboxPage() {
   // Opening the Inbox syncs right away instead of waiting for the next poll.
   useEffect(() => refresh(), [refresh]);
 
+  const allPullRequests = pullRequestState?.pullRequests;
   const monitored = useMemo(
     () =>
       (repositoryState?.repositories ?? []).filter(
@@ -55,19 +61,27 @@ function InboxPage() {
       ),
     [repositoryState],
   );
+  // Monitored repositories, and any other with a local review.
+  const listed = useMemo(() => {
+    const withLocal = new Set(
+      allPullRequests?.filter((pull) => pull.local).map((pull) => pull.repositoryId),
+    );
+    return (repositoryState?.repositories ?? []).filter(
+      (repository) => monitored.includes(repository) || withLocal.has(repository.id),
+    );
+  }, [allPullRequests, monitored, repositoryState]);
   const repositoryNames = useMemo(
-    () => new Map(monitored.map((repository) => [repository.id, repositoryName(repository)])),
-    [monitored],
+    () => new Map(listed.map((repository) => [repository.id, repositoryName(repository)])),
+    [listed],
   );
   const repositoryOptions = [
     { value: ALL_REPOSITORIES, label: 'All repositories' },
-    ...monitored.map((repository) => ({
+    ...listed.map((repository) => ({
       value: String(repository.id),
       label: repositoryName(repository),
     })),
   ];
 
-  const allPullRequests = pullRequestState?.pullRequests;
   const groups = useMemo(
     () =>
       groupPullRequests(
@@ -95,7 +109,9 @@ function InboxPage() {
   const errors = pullRequestState?.errors ?? [];
 
   let emptyMessage = 'No pull requests match.';
-  if (auth?.accounts.length === 0) {
+  if (allPullRequests && allPullRequests.length > 0) {
+    // The filters hide them all.
+  } else if (auth?.accounts.length === 0) {
     emptyMessage = 'Connect GitHub on the Integrations page to see pull requests.';
   } else if (monitored.length === 0) {
     emptyMessage = 'No monitored repositories. Turn on monitoring on the Integrations page.';
@@ -131,6 +147,7 @@ function InboxPage() {
           onRepositoryChange={setRepositoryValue}
           syncing={pullRequestState?.syncing ?? false}
           onRefresh={() => refresh()}
+          onReviewBranch={() => setPickingBranch(true)}
         />
         <PullRequestSummary
           pullRequest={selected}
@@ -144,6 +161,7 @@ function InboxPage() {
               });
             }
           }}
+          onRemove={() => selected && setRemoving({ id: selected.id, branch: selected.title })}
           onClose={
             selected && ownPullRequest
               ? () => {
@@ -156,6 +174,22 @@ function InboxPage() {
           }
         />
       </div>
+      {pickingBranch && (
+        <ReviewBranchDialog
+          onClose={() => setPickingBranch(false)}
+          onStarted={(id) =>
+            void navigate({ to: '/review/$pullRequestId', params: { pullRequestId: String(id) } })
+          }
+        />
+      )}
+      {removing && (
+        <RemoveLocalReviewDialog
+          pullRequestId={removing.id}
+          branch={removing.branch}
+          onClose={() => setRemoving(undefined)}
+          onRemoved={() => setRemoving(undefined)}
+        />
+      )}
       {closing && (
         <ClosePullRequestDialog
           open

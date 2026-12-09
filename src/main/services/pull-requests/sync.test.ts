@@ -91,6 +91,7 @@ function setup(getPullRequests: Mock<GitProvider['getPullRequests']>, routing: R
     accountFor,
     assign,
     getPullRequests,
+    createPullRequest: vi.fn(),
     getPullRequestRefs: vi.fn(),
     getPullRequestFiles: vi.fn(),
     getPullRequestCommits: vi.fn(),
@@ -117,6 +118,7 @@ function setup(getPullRequests: Mock<GitProvider['getPullRequests']>, routing: R
   return {
     sync: new PullRequestSync({ db, provider, log, notify }),
     getPullRequests,
+    createPullRequest: vi.fn(),
     accountFor,
     assign,
     notify,

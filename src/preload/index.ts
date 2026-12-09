@@ -78,6 +78,15 @@ const api: PreviewApi = {
     deleteBranch: (branch) => invoke('pullRequestReviews.deleteBranch', branch),
     close: (close) => invoke('pullRequestReviews.close', close),
   },
+  localReviews: {
+    listBranches: () => invoke('localReviews.listBranches', undefined),
+    start: (input) => invoke('localReviews.start', input),
+    remove: (pullRequestId) => invoke('localReviews.remove', { pullRequestId }),
+    endRound: (pullRequestId, headSha) =>
+      invoke('localReviews.endRound', { pullRequestId, headSha }),
+    undoEdits: (taskId) => invoke('localReviews.undoEdits', { taskId }),
+    createPullRequest: (input) => invoke('localReviews.createPullRequest', input),
+  },
   pullRequestFiles: {
     list: (pullRequestId) => invoke('pullRequestFiles.list', { pullRequestId }),
     getDescription: (pullRequestId) => invoke('pullRequestFiles.getDescription', { pullRequestId }),

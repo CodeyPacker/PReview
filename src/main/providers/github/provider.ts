@@ -12,10 +12,11 @@ import type {
   ProviderPullRequestRefs,
   ProviderReview,
   MergeMethod,
+  NewPullRequest,
   ReviewVerdict,
   ProviderRepository,
 } from '../types.ts';
-import type { GitHubClient } from './client.ts';
+import { GitHubApiError, type GitHubClient } from './client.ts';
 import { parseHunks } from './patch.ts';
 
 const repositorySchema = z.object({
@@ -277,6 +278,27 @@ function encodeContentPath(path: string): string {
   return segments.map(encodeURIComponent).join('/');
 }
 
+function toPullRequest(pull: z.infer<typeof pullRequestSchema>): ProviderPullRequest {
+  return {
+    provider: 'github',
+    providerId: String(pull.id),
+    number: pull.number,
+    title: pull.title,
+    draft: pull.draft ?? false,
+    url: pull.html_url,
+    author: pull.user && {
+      login: pull.user.login,
+      avatarUrl: pull.user.avatar_url,
+      bot: pull.user.type === 'Bot',
+    },
+    headBranch: pull.head.ref,
+    headSha: pull.head.sha,
+    baseBranch: pull.base.ref,
+    createdAt: pull.created_at,
+    updatedAt: pull.updated_at,
+  };
+}
+
 export class GitHubProvider implements GitProvider {
   constructor(private readonly client: GitHubClient) {}
 
@@ -308,24 +330,35 @@ export class GitHubProvider implements GitProvider {
     return items
       .map((item) => pullRequestSchema.parse(item))
       .filter((pull) => pull.head.repo?.id === pull.base.repo.id)
-      .map((pull) => ({
-        provider: 'github',
-        providerId: String(pull.id),
-        number: pull.number,
-        title: pull.title,
-        draft: pull.draft ?? false,
-        url: pull.html_url,
-        author: pull.user && {
-          login: pull.user.login,
-          avatarUrl: pull.user.avatar_url,
-          bot: pull.user.type === 'Bot',
-        },
-        headBranch: pull.head.ref,
-        headSha: pull.head.sha,
-        baseBranch: pull.base.ref,
-        createdAt: pull.created_at,
-        updatedAt: pull.updated_at,
-      }));
+      .map(toPullRequest);
+  }
+
+  async createPullRequest(
+    repositoryFullName: string,
+    { title, body, headBranch, baseBranch, draft }: NewPullRequest,
+  ): Promise<ProviderPullRequest> {
+    try {
+      return toPullRequest(
+        pullRequestSchema.parse(
+          await this.client.postJson(`/repos/${repositoryFullName}/pulls`, {
+            title,
+            body,
+            head: headBranch,
+            base: baseBranch,
+            draft,
+          }),
+        ),
+      );
+    } catch (error) {
+      // GitHub also answers 422 when the branch already has a pull request, such as after a
+      // lost reply.
+      if (!(error instanceof GitHubApiError) || error.status !== 422) throw error;
+      const open = (await this.getPullRequests(repositoryFullName)).find(
+        (pull) => pull.headBranch === headBranch && pull.baseBranch === baseBranch,
+      );
+      if (!open) throw error;
+      return open;
+    }
   }
 
   async getPullRequestRefs(

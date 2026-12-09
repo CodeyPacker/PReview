@@ -37,7 +37,7 @@ import {
   saveReviewSession,
   setActiveReview,
 } from '../services/pull-requests/sessions.ts';
-import { syncReviewRounds } from '../services/pull-requests/rounds.ts';
+import { endReviewRound, syncReviewRounds } from '../services/pull-requests/rounds.ts';
 import {
   addReviewTime,
   getProgression,
@@ -49,6 +49,7 @@ import {
 } from '../services/progression/xp.ts';
 import { listAchievements } from '../services/progression/achievements.ts';
 import { getProgressStats } from '../services/progression/stats.ts';
+import type { LocalReviews } from '../services/local-reviews/local-reviews.ts';
 import type { PullRequestFiles } from '../services/pull-requests/files.ts';
 import type { PullRequestReviews } from '../services/pull-requests/reviews.ts';
 import type { PullRequestSync } from '../services/pull-requests/sync.ts';
@@ -85,6 +86,10 @@ export interface IpcServices {
   github: GitHubAccounts;
   discovery: RepositoryDiscovery;
   pullRequests: PullRequestSync;
+  localReviews: Pick<
+    LocalReviews,
+    'listBranches' | 'add' | 'remove' | 'undoEdits' | 'createPullRequest'
+  >;
   pullRequestFiles: PullRequestFiles;
   pullRequestReviews: PullRequestReviews;
   repositorySearch: RepositorySearch;
@@ -109,6 +114,7 @@ export function registerIpcHandlers(
     github,
     discovery,
     pullRequests,
+    localReviews,
     pullRequestFiles,
     pullRequestReviews,
     repositorySearch,
@@ -229,6 +235,16 @@ export function registerIpcHandlers(
     void pullRequests.refresh();
     return pullRequests.getState();
   });
+
+  handle('localReviews.listBranches', () => localReviews.listBranches());
+  handle('localReviews.start', (input) => localReviews.add(input));
+  handle('localReviews.remove', ({ pullRequestId }) => localReviews.remove(pullRequestId));
+  handle('localReviews.endRound', ({ pullRequestId, headSha }) => {
+    endReviewRound(db, pullRequestId, headSha);
+    return null;
+  });
+  handle('localReviews.undoEdits', ({ taskId }) => localReviews.undoEdits(taskId));
+  handle('localReviews.createPullRequest', (input) => localReviews.createPullRequest(input));
 
   handle('pullRequestFiles.list', ({ pullRequestId }) => pullRequestFiles.list(pullRequestId));
   handle('pullRequestFiles.getDescription', ({ pullRequestId }) =>

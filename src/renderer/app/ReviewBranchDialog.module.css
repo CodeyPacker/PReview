@@ -1,0 +1,96 @@
+/* Branch picker. Read values from tokens.css custom properties only. */
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
+  gap: var(--space-8);
+}
+
+.branches {
+  display: grid;
+  gap: var(--space-4);
+  max-height: min(400px, 45vh);
+  overflow-y: auto;
+}
+
+.branch {
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid transparent;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
+.branch:hover {
+  background: var(--surface-hover);
+}
+
+.branch:has([data-checked]) {
+  border-color: var(--accent-border);
+  background: var(--surface-selected);
+}
+
+.radio {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-raised);
+}
+
+.radio[data-checked] {
+  border-color: var(--accent);
+}
+
+.radio:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.radioDot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--accent);
+}
+
+.text {
+  flex: 1;
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.name {
+  font: 600 var(--text-md) / 20px var(--font-mono);
+}
+
+.meta {
+  color: var(--ink-secondary);
+  font: 400 var(--text-md) / 18px var(--font-sans);
+}
+
+.footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--border);
+}
+
+.base {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  color: var(--ink-secondary);
+  font: 400 var(--text-md) / 18px var(--font-sans);
+}

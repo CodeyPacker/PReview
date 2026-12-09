@@ -1,7 +1,10 @@
+import { homedir } from 'node:os';
+import { sep } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PullRequest, ReviewState } from '../../../shared/contracts/pull-requests.ts';
 import { transaction } from '../../database/connection.ts';
 import type { ProviderPullRequest } from '../../providers/types.ts';
+import { adoptLocalReview, localReviewsByBranch } from '../local-reviews/adopt.ts';
 
 interface PullRequestRow {
   id: number;
@@ -23,6 +26,31 @@ interface PullRequestRow {
   submitted_head_sha: string | null;
   finished_at: string | null;
   agent_ci: 'pending' | 'passed' | 'failed' | null;
+  // Null unless it started as a local review. adopted_at is set once it is a pull request.
+  adopted_at: string | null;
+  branch_sha: string | null;
+  merge_base: string | null;
+  folder: string | null;
+  commit_count: number | null;
+  uncommitted_count: number | null;
+  missing: number | null;
+}
+
+function toLocal(row: PullRequestRow): PullRequest['local'] {
+  if (row.adopted_at !== null || row.branch_sha === null || row.merge_base === null) {
+    return undefined;
+  }
+  const home = homedir();
+  return {
+    folder: row.folder?.startsWith(`${home}${sep}`)
+      ? `~${row.folder.slice(home.length)}`
+      : row.folder,
+    branchSha: row.branch_sha,
+    mergeBase: row.merge_base,
+    commits: row.commit_count ?? 0,
+    uncommittedFiles: row.uncommitted_count ?? 0,
+    missing: row.missing === 1,
+  };
 }
 
 // The latest round decides: a submitted review waits for new commits, then for the next
@@ -49,7 +77,9 @@ export function reviewStateOf(row: {
 }
 
 // The open pull requests of monitored, available repositories, newest activity first.
-// Leaves out drafts and automated pull requests where the repository's settings do.
+// Leaves out drafts and automated pull requests where the repository's settings do. Local
+// reviews, and the pull requests they became, are always in the list, because the user added
+// each one.
 export function listPullRequests(db: DatabaseSync): PullRequest[] {
   const rows = db
     .prepare(
@@ -60,21 +90,28 @@ export function listPullRequests(db: DatabaseSync): PullRequest[] {
               rr.submitted_head_sha, rr.finished_at,
               (SELECT t.ci_status FROM agent_tasks t
                WHERE t.pull_request_id = p.id AND t.pushed_sha = p.head_sha
-               ORDER BY t.id DESC LIMIT 1) AS agent_ci
+               ORDER BY t.id DESC LIMIT 1) AS agent_ci,
+              l.adopted_at, l.branch_sha, l.merge_base, l.folder, l.commit_count, l.uncommitted_count, l.missing
        FROM pull_requests p
        JOIN repositories r ON r.id = p.repository_id
        LEFT JOIN review_sessions s ON s.pull_request_id = p.id
        LEFT JOIN review_rounds rr ON rr.pull_request_id = p.id
          AND rr.number = (SELECT MAX(number) FROM review_rounds WHERE pull_request_id = p.id)
-       WHERE r.monitored = 1 AND r.status = 'available'
-         AND (r.include_drafts = 1 OR p.draft = 0)
-         AND (r.include_automated = 1 OR p.author_is_bot = 0)
+       LEFT JOIN local_reviews l ON l.pull_request_id = p.id
+       WHERE r.status = 'available' AND (
+         l.pull_request_id IS NOT NULL OR (
+           r.monitored = 1
+           AND (r.include_drafts = 1 OR p.draft = 0)
+           AND (r.include_automated = 1 OR p.author_is_bot = 0)
+         )
+       )
        ORDER BY p.updated_at DESC, p.id`,
     )
     .all() as unknown as PullRequestRow[];
   return rows.map((row) => ({
     id: row.id,
     repositoryId: row.repository_id,
+    local: toLocal(row),
     number: row.number,
     title: row.title,
     draft: row.draft === 1,
@@ -105,7 +142,9 @@ export function listPullRequests(db: DatabaseSync): PullRequest[] {
 }
 
 // Makes the stored pull requests of one repository match a full listing from the
-// provider: updates and adds what is open and deletes what is not.
+// provider: updates and adds what is open and deletes what is not. A local review whose branch
+// now has a pull request becomes that pull request's review. A pull request PReview just
+// created is kept, since the listing can be from before it.
 export function replacePullRequests(
   db: DatabaseSync,
   repositoryId: number,
@@ -126,11 +165,25 @@ export function replacePullRequests(
   `);
   const prune = db.prepare(`
     DELETE FROM pull_requests
-    WHERE repository_id = ? AND number NOT IN (SELECT value FROM json_each(?))
+    WHERE repository_id = ? AND number > 0 AND number NOT IN (SELECT value FROM json_each(?))
+      AND id NOT IN (
+        SELECT pull_request_id FROM local_reviews
+        WHERE adopted_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-2 minutes')
+      )
   `);
 
+  const stored = db.prepare('SELECT 1 FROM pull_requests WHERE repository_id = ? AND number = ?');
+
   transaction(db, () => {
+    const locals = localReviewsByBranch(db, repositoryId);
     for (const pull of pullRequests) {
+      const local = locals.get(pull.headBranch);
+      if (local && !stored.get(repositoryId, pull.number)) {
+        // The agent still works in the user's folder. A later sync makes the switch.
+        if (local.busy) continue;
+        adoptLocalReview(db, local.id, pull);
+        locals.delete(pull.headBranch);
+      }
       upsert.run(
         repositoryId,
         pull.providerId,

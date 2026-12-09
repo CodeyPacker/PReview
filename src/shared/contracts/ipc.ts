@@ -49,6 +49,15 @@ import {
   queuedReviewSchema,
   threadActionResultSchema,
 } from './pull-request-reviews.ts';
+import {
+  createPullRequestInputSchema,
+  createPullRequestResultSchema,
+  localBranchesSchema,
+  removeLocalReviewResultSchema,
+  startLocalReviewInputSchema,
+  startLocalReviewResultSchema,
+  undoAgentEditsResultSchema,
+} from './local-reviews.ts';
 import { clearReviewDataResultSchema, pullRequestsStateSchema } from './pull-requests.ts';
 import {
   createReviewDraftInputSchema,
@@ -146,6 +155,30 @@ export const ipcContract = {
   'pullRequests.list': { input: z.undefined(), output: pullRequestsStateSchema },
   // Starts a sync and returns without waiting for it.
   'pullRequests.refresh': { input: z.undefined(), output: pullRequestsStateSchema },
+  // Branches on this computer with changes that aren't in a pull request.
+  'localReviews.listBranches': { input: z.undefined(), output: localBranchesSchema },
+  // Adds a branch to the Inbox.
+  'localReviews.start': {
+    input: startLocalReviewInputSchema,
+    output: startLocalReviewResultSchema,
+  },
+  // Takes a branch out of the Inbox. The branch and its files stay.
+  'localReviews.remove': {
+    input: z.object({ pullRequestId: z.number().int() }),
+    output: removeLocalReviewResultSchema,
+  },
+  // Ends the round after the reviewer copied their feedback to fix it elsewhere.
+  'localReviews.endRound': {
+    input: z.object({ pullRequestId: z.number().int(), headSha: commitShaSchema }),
+    output: z.null(),
+  },
+  // Puts the files an agent changed back as they were before it started.
+  'localReviews.undoEdits': { input: agentTaskIdInputSchema, output: undoAgentEditsResultSchema },
+  // Commits the uncommitted files, pushes the branch and opens its pull request.
+  'localReviews.createPullRequest': {
+    input: createPullRequestInputSchema,
+    output: createPullRequestResultSchema,
+  },
   // The files a pull request changes, read from the provider, with the commits they are at.
   'pullRequestFiles.list': {
     input: z.object({ pullRequestId: z.number().int() }),

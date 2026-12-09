@@ -50,6 +50,15 @@ import type {
   SubmitReviewResult,
   ThreadActionResult,
 } from './pull-request-reviews.ts';
+import type {
+  CreatePullRequestInput,
+  CreatePullRequestResult,
+  LocalBranches,
+  RemoveLocalReviewResult,
+  StartLocalReviewInput,
+  StartLocalReviewResult,
+  UndoAgentEditsResult,
+} from './local-reviews.ts';
 import type { ClearReviewDataResult, PullRequestsState } from './pull-requests.ts';
 import type {
   CreateReviewDraftInput,
@@ -144,6 +153,14 @@ export interface PreviewApi {
     list(): Promise<PullRequestsState>;
     // Starts a sync with GitHub. Resolves without waiting for it to finish.
     refresh(): Promise<PullRequestsState>;
+  };
+  localReviews: {
+    listBranches(): Promise<LocalBranches>;
+    start(input: StartLocalReviewInput): Promise<StartLocalReviewResult>;
+    remove(pullRequestId: number): Promise<RemoveLocalReviewResult>;
+    endRound(pullRequestId: number, headSha: string): Promise<null>;
+    undoEdits(taskId: number): Promise<UndoAgentEditsResult>;
+    createPullRequest(input: CreatePullRequestInput): Promise<CreatePullRequestResult>;
   };
   pullRequestFiles: {
     list(pullRequestId: number): Promise<PullRequestChanges>;

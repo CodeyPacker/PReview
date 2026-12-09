@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  AGENT_INSTRUCTIONS,
+  agentInstructions,
   dependencySetup,
   fileDiff,
   loadTaskContext,
@@ -125,6 +125,7 @@ describe('loadTaskContext', () => {
 
     expect(getPullRequestDetails).toHaveBeenCalledWith('octo/app', 7);
     expect(context).toMatchObject({
+      local: false,
       repository: 'octo/app',
       number: 7,
       description: 'Adds login.',
@@ -146,6 +147,7 @@ describe('loadTaskContext', () => {
 describe('taskPrompt', () => {
   it('names each item and lists the changed files without their diffs', () => {
     const prompt = taskPrompt({
+      local: false,
       repository: 'octo/app',
       number: 7,
       title: 'Add login',
@@ -178,24 +180,22 @@ describe('fileDiff', () => {
   it("answers with a file's diff, found by its old or new path", () => {
     expect(fileDiff(files, 'src/app.ts')).toBe('src/app.ts\n@@ -1 +1,2 @@\n-a\n+b\n+c');
     expect(fileDiff(files, 'src/old.ts')).toBe(
-      'GitHub shows no diff for src/new.ts. Read the file instead.',
+      'There is no diff for src/new.ts. Read the file instead.',
     );
-    expect(fileDiff(files, 'src/other.ts')).toBe(
-      'src/other.ts is not changed by this pull request.',
-    );
+    expect(fileDiff(files, 'src/other.ts')).toBe('src/other.ts is not changed in this review.');
   });
 });
 
-describe('AGENT_INSTRUCTIONS', () => {
+describe('agentInstructions', () => {
   it('runs only the tests that cover the change, and installs nothing without them', () => {
-    expect(AGENT_INSTRUCTIONS).toContain('run only those tests, not the whole suite');
-    expect(AGENT_INSTRUCTIONS).toContain('If none do, do not install dependencies');
+    expect(agentInstructions(false)).toContain('run only those tests, not the whole suite');
+    expect(agentInstructions(false)).toContain('If none do, do not install dependencies');
   });
 });
 
 describe('questions for the reviewer', () => {
   it('tells the agent to ask while it runs, since a report can not be answered', () => {
-    expect(AGENT_INSTRUCTIONS).toContain('ask with the AskUserQuestion tool');
+    expect(agentInstructions(false)).toContain('ask with the AskUserQuestion tool');
   });
 });
 

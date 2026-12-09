@@ -10,7 +10,7 @@ import {
   GitHubNotConnectedError,
   GitHubRateLimitError,
 } from './github/client.ts';
-import type { GitProvider, ProviderRepository } from './types.ts';
+import type { GitProvider, NewPullRequest, ProviderRepository } from './types.ts';
 
 // One account's provider, which can also say what the account may do in a repository.
 export type AccountProvider = GitProvider & {
@@ -68,6 +68,9 @@ export class RoutingProvider implements GitProvider {
 
   getPullRequests(r: string) {
     return this.route(r, (p) => p.getPullRequests(r));
+  }
+  createPullRequest(r: string, pull: NewPullRequest) {
+    return this.route(r, (p) => p.createPullRequest(r, pull));
   }
   getPullRequestRefs(r: string, number: number) {
     return this.route(r, (p) => p.getPullRequestRefs(r, number));

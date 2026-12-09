@@ -21,6 +21,13 @@ import { IconButton } from '../components/IconButton/IconButton.tsx';
 import { cx } from '../lib/cx.ts';
 import { ChangedFiles } from '../app/ChangedFiles.tsx';
 import { ClosePullRequestDialog } from '../app/ClosePullRequestDialog.tsx';
+import { CreatePullRequestDialog } from '../app/CreatePullRequestDialog.tsx';
+import { FinishLocalReviewMenu } from '../app/FinishLocalReviewMenu.tsx';
+import { LocalReviewSummary } from '../app/LocalReviewSummary.tsx';
+import { RemoveLocalReviewDialog } from '../app/RemoveLocalReviewDialog.tsx';
+import { useEndLocalRound } from '../hooks/useLocalReviews.ts';
+import { plural } from '../lib/plural.ts';
+import { reviewPrompt } from '../lib/reviewPrompt.ts';
 import { FinishReviewMenu } from '../app/FinishReviewMenu.tsx';
 import type { ReviewVerdict } from '../../shared/contracts/pull-request-reviews.ts';
 import type { PullRequestFile } from '../../shared/contracts/pull-request-files.ts';
@@ -28,7 +35,7 @@ import type { RepositorySearchMatch } from '../../shared/contracts/repository-se
 import { RepositoryFiles } from '../app/RepositoryFiles.tsx';
 import { ImageDiff } from '../app/ImageDiff.tsx';
 import { DiffViewer, type DiffMode, type DiffViewerHandle } from '../app/DiffViewer.tsx';
-import { repositoryName } from '../app/repositoryName.ts';
+import { pullRequestLabel, repositoryName } from '../app/repositoryName.ts';
 import { Button } from '../components/Button/Button.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { StatusPill } from '../components/StatusPill/StatusPill.tsx';
@@ -127,6 +134,16 @@ function ReviewPage() {
     setFindingsOpen(true);
   }
   const [closeOpen, setCloseOpen] = useState(false);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const endLocalRound = useEndLocalRound();
+  // Says for a moment whether the feedback was copied.
+  const [copyStatus, setCopyStatus] = useState<string>();
+  useEffect(() => {
+    if (!copyStatus) return;
+    const timer = setTimeout(() => setCopyStatus(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [copyStatus]);
   const [chosenVerdict, setChosenVerdict] = useState<ReviewVerdict>('approve');
   const openReviewDialog = (verdict: ReviewVerdict) => {
     setChosenVerdict(verdict);
@@ -152,6 +169,8 @@ function ReviewPage() {
     repositoryFiles,
     readOnlyView,
     shown,
+    hasUncommitted,
+    changedOnDisk,
     newCommits,
     showNewCommits,
   } = useReviewChanges(pullRequestId, pullRequest);
@@ -222,6 +241,11 @@ function ReviewPage() {
     files.data,
     changedFiles,
   );
+  // Only GitHub limits comments to the lines of a diff.
+  const local = pullRequest?.local;
+  const feedbackDrafts = local
+    ? (currentDrafts?.filter((draft) => !draft.outdated) ?? [])
+    : sendableDrafts;
   const [mode, setMode] = useState<DiffMode>('split');
   if (restored === undefined && reviewSession.session.isFetched) {
     const saved = reviewSession.session.data ?? null;
@@ -435,7 +459,14 @@ function ReviewPage() {
     diffSnapshot?.mergeBase === reference.mergeBase &&
     !(effectiveMode === 'unified' && reference.side === 'original');
   const agentHidden =
-    zen || tour.open || findingsOpen || closeOpen || reviewOpen || agentReviewOpen;
+    zen ||
+    tour.open ||
+    findingsOpen ||
+    closeOpen ||
+    reviewOpen ||
+    agentReviewOpen ||
+    removeOpen ||
+    createOpen;
   const canCommentOnReference = matchesReference && lineSelection?.canComment && !readOnlyView;
 
   function openAgentForLines(
@@ -529,6 +560,30 @@ function ReviewPage() {
   );
 
   const agentBusy = agentIsBusy(agentTask);
+  const label = repository ? repositoryName(repository) : 'Repository';
+  const filesApproved =
+    files.data?.files.filter((file) => markedStates[file.path] === 'approved').length ?? 0;
+  // The branch was merged or its changes were undone.
+  const nothingLeft = local !== undefined && files.data?.files.length === 0;
+
+  async function copyPrompt() {
+    if (!pullRequest || !files.data) return;
+    try {
+      // An edited comment was just saved, so the drafts are read again.
+      const { data: drafts = [] } = await reviewDrafts.drafts.refetch({ throwOnError: true });
+      const { headSha, mergeBase } = files.data;
+      const current = drafts.filter(
+        (draft) => !draft.outdated && draft.headSha === headSha && draft.mergeBase === mergeBase,
+      );
+      await navigator.clipboard.writeText(
+        reviewPrompt(pullRequest.headBranch, current, unpublishedFindings),
+      );
+      await endLocalRound.mutateAsync({ pullRequestId, headSha });
+      setCopyStatus('Prompt copied');
+    } catch {
+      setCopyStatus('Could not copy the prompt');
+    }
+  }
   const ownPullRequest =
     reviewer !== undefined &&
     reviewer.login.toLowerCase() === pullRequest.author?.login.toLowerCase();
@@ -543,8 +598,8 @@ function ReviewPage() {
 
   return (
     <Tabs<ReviewTab>
-      className={cx(styles.page, styles.reviewTabs)}
-      aria-label="Pull request"
+      className={cx(styles.page, styles.reviewTabs, local && styles.localTabs)}
+      aria-label={local ? 'Branch' : 'Pull request'}
       size="sm"
       value={tab}
       onValueChange={changeTab}
@@ -553,7 +608,20 @@ function ReviewPage() {
         { value: 'changes', label: 'Changes', accessory: totals && <DiffStat {...totals} /> },
       ]}
     >
+      {local && (
+        <div className={styles.localIdentity}>
+          <StatusPill status="local" />
+          <span className={styles.localBranch} title={pullRequest.headBranch}>
+            {pullRequest.headBranch}
+          </span>
+        </div>
+      )}
       <div className={styles.headerActions}>
+        {local && (
+          <span role="status" className={styles.queued}>
+            {copyStatus}
+          </span>
+        )}
         {agentTask && <StatusPill status={agentStatus[agentTask.status]} />}
         {queuedReview && (
           <span role="status" className={styles.queued}>
@@ -561,11 +629,16 @@ function ReviewPage() {
           </span>
         )}
         <span role="status" className={styles.newCommits}>
-          {newCommits && 'New commits'}
+          {newCommits &&
+            (!local
+              ? 'New commits'
+              : changedOnDisk
+                ? `${plural(changedOnDisk, 'file')} changed on disk`
+                : 'Files changed on disk')}
         </span>
         {newCommits && (
           <Button size="sm" iconStart={<RefreshCw aria-hidden />} onClick={showNewCommits}>
-            Show new commits
+            {local ? 'Show Changes' : 'Show new commits'}
           </Button>
         )}
         {changesActive && tourStop && (
@@ -583,7 +656,7 @@ function ReviewPage() {
         <Button
           size="sm"
           iconStart={<TourIcon aria-hidden />}
-          disabled={!files.data || tour.planning}
+          disabled={!files.data || tour.planning || nothingLeft}
           selected={tour.open}
           aria-keyshortcuts={tour.open ? 'Escape' : undefined}
           title={tour.open ? 'Exit tour (Esc)' : undefined}
@@ -591,36 +664,63 @@ function ReviewPage() {
         >
           {tour.open ? 'Exit tour' : 'Start tour'}
         </Button>
-        <FinishReviewMenu
-          roundNumber={round?.number}
-          filesApproved={
-            files.data?.files.filter((file) => markedStates[file.path] === 'approved').length ?? 0
-          }
-          filesTotal={files.data?.files.length ?? 0}
-          draftCount={sendableDrafts.length}
-          findingCount={unpublishedFindings.length}
-          openThreads={openThreads}
-          ownPullRequest={ownPullRequest}
-          canSubmit={files.data !== undefined}
-          agentBusy={agentBusy}
-          mergeWarning={agentMergeWarning(agentTask)}
-          roundFinished={roundFinished}
-          canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
-          onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
-          onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
-          onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
-          onFinish={() => finishReview.mutate()}
-          onClose={() => setCloseOpen(true)}
-        />
+        {local ? (
+          <FinishLocalReviewMenu
+            roundNumber={round?.number}
+            filesApproved={filesApproved}
+            filesTotal={files.data?.files.length ?? 0}
+            draftCount={feedbackDrafts.length}
+            findingCount={unpublishedFindings.length}
+            openFindingCount={findings.filter((finding) => finding.resolution === 'open').length}
+            ready={files.data !== undefined}
+            hasFolder={local.folder !== null && !local.missing}
+            hasGitHub={repository?.github != null}
+            agentBusy={agentBusy}
+            onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+            onCopyPrompt={() => saveOpenComment(() => void copyPrompt())}
+            onCreatePullRequest={() => saveOpenComment(() => setCreateOpen(true))}
+            onRemove={() => setRemoveOpen(true)}
+          />
+        ) : (
+          <FinishReviewMenu
+            roundNumber={round?.number}
+            filesApproved={filesApproved}
+            filesTotal={files.data?.files.length ?? 0}
+            draftCount={sendableDrafts.length}
+            findingCount={unpublishedFindings.length}
+            openThreads={openThreads}
+            ownPullRequest={ownPullRequest}
+            canSubmit={files.data !== undefined}
+            agentBusy={agentBusy}
+            mergeWarning={agentMergeWarning(agentTask)}
+            roundFinished={roundFinished}
+            canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
+            onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
+            onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
+            onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+            onFinish={() => finishReview.mutate()}
+            onClose={() => setCloseOpen(true)}
+          />
+        )}
       </div>
       <TabPanel value="summary" className={styles.summaryPanel} keepMounted>
-        <ReviewSummary
-          active={!changesActive}
-          pullRequest={pullRequest}
-          repository={repository ? repositoryName(repository) : 'Repository'}
-          roundNumber={round?.number}
-          commits={commits.data}
-        />
+        {local ? (
+          <LocalReviewSummary
+            pullRequest={pullRequest}
+            local={local}
+            repository={label}
+            roundNumber={round?.number}
+            commits={commits.data}
+          />
+        ) : (
+          <ReviewSummary
+            active={!changesActive}
+            pullRequest={pullRequest}
+            repository={label}
+            roundNumber={round?.number}
+            commits={commits.data}
+          />
+        )}
       </TabPanel>
       {findingsOpen && (
         <FindingsDialog
@@ -648,16 +748,34 @@ function ReviewPage() {
         agentBusy={agentBusy}
         onClosed={() => void navigate({ to: '/inbox' })}
       />
+      {removeOpen && (
+        <RemoveLocalReviewDialog
+          pullRequestId={pullRequestId}
+          branch={pullRequest.title}
+          onClose={() => setRemoveOpen(false)}
+          onRemoved={() => void navigate({ to: '/inbox' })}
+        />
+      )}
+      {createOpen && files.data && commits.data && (
+        <CreatePullRequestDialog
+          pullRequest={pullRequest}
+          repository={label}
+          headSha={files.data.headSha}
+          commits={commits.data}
+          onClose={() => setCreateOpen(false)}
+        />
+      )}
       {files.data && (
         <>
           <AgentReviewDialog
+            local={local !== undefined}
             open={agentReviewOpen}
             onOpenChange={setAgentReviewOpen}
             pullRequestId={pullRequestId}
             headSha={files.data.headSha}
             mergeBase={files.data.mergeBase}
-            draftIds={sendableDrafts.map((draft) => draft.id)}
-            draftsOutsideDiff={(currentDrafts?.length ?? 0) - sendableDrafts.length}
+            draftIds={feedbackDrafts.map((draft) => draft.id)}
+            draftsOutsideDiff={(currentDrafts?.length ?? 0) - feedbackDrafts.length}
             findingIds={unpublishedFindings.map((finding) => finding.id)}
             openThreads={openThreads}
             onDone={() => void navigate({ to: '/inbox' })}
@@ -691,7 +809,21 @@ function ReviewPage() {
       )}
       <TabPanel value="changes" className={styles.changesPanel} keepMounted>
         {openedChanges &&
-          (tour.open && !tour.tour ? (
+          (nothingLeft ? (
+            <Panel className={styles.nothingLeft}>
+              <h2 className="title-2">No changes to review</h2>
+              <p className={styles.message}>
+                {pullRequest.headBranch} now matches {pullRequest.baseBranch}. New changes show up
+                here on their own.
+              </p>
+              <div className={styles.nothingLeftActions}>
+                <Button onClick={() => void navigate({ to: '/inbox' })}>Back to Inbox</Button>
+                <Button variant="plain" onClick={() => setRemoveOpen(true)}>
+                  Remove from Inbox
+                </Button>
+              </div>
+            </Panel>
+          ) : tour.open && !tour.tour ? (
             <TourPlanning state={tour} onRetry={startTour} onContinue={planTour} />
           ) : (
             <div
@@ -746,6 +878,7 @@ function ReviewPage() {
                     searchFailed={search.failed}
                     searchSkipped={search.skipped}
                     commits={commits.data}
+                    hasUncommitted={hasUncommitted}
                     hasLastReview={baselineSha !== undefined}
                     commitSha={view === 'all' ? undefined : view}
                     onCommitChange={(sha) => setChosenView(sha ?? 'all')}
@@ -978,7 +1111,10 @@ function ReviewPage() {
         open={agentOpen}
         onOpenChange={setAgentOpen}
         hidden={agentHidden}
-        pullRequestLabel={`${repository ? repositoryName(repository) : 'Repository'} #${pullRequest.number}`}
+        pullRequestLabel={
+          local ? `${label} ${pullRequest.headBranch}` : pullRequestLabel(pullRequest, label)
+        }
+        local={local !== undefined}
         context={
           files.data && {
             pullRequestId,

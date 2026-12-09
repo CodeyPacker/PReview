@@ -88,7 +88,10 @@ export async function clearPackageCache(cacheFolder = packageCachePath()): Promi
 
 export async function prepareIsolation(
   worktree: string,
-  cacheFolder = packageCachePath(),
+  {
+    cacheFolder = packageCachePath(),
+    ownFolder = false,
+  }: { cacheFolder?: string; ownFolder?: boolean } = {},
 ): Promise<Isolation> {
   const root = await realpath(worktree);
   await mkdir(cacheFolder, { recursive: true });
@@ -105,12 +108,13 @@ export async function prepareIsolation(
       // The user's .npmrc can hold registry tokens, and commands can't read it anyway.
       npm_config_userconfig: join(temp, 'npmrc'),
       PNPM_HOME: join(temp, 'pnpm'),
-      npm_config_virtual_store_dir: join(temp, PNPM_VIRTUAL_STORE),
+      ...(!ownFolder && { npm_config_virtual_store_dir: join(temp, PNPM_VIRTUAL_STORE) }),
     },
     sandbox: sandboxFor(root, temp, cache, await realpath(homedir())),
     close: async () => {
       // Its links die with the temp folder. Without it, the next run is told to install again.
-      if (existsSync(join(temp, PNPM_VIRTUAL_STORE)))
+      // The user's own folder keeps its node_modules, whatever the agent left in temp.
+      if (!ownFolder && existsSync(join(temp, PNPM_VIRTUAL_STORE)))
         await rm(join(root, 'node_modules'), { recursive: true, force: true });
       await rm(temp, { recursive: true, force: true });
     },

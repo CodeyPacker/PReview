@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
+import type { PullRequestFile } from '../../shared/contracts/pull-request-files.ts';
 import type { PullRequest } from '../../shared/contracts/pull-requests.ts';
 import { Button } from '../components/Button/Button.tsx';
 import { DiffStat } from '../components/DiffStat/DiffStat.tsx';
@@ -7,14 +8,18 @@ import { Markdown } from '../components/Markdown/Markdown.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { StatusPill } from '../components/StatusPill/StatusPill.tsx';
 import {
+  localVersion,
+  usePullRequestChangesSince,
   usePullRequestCommits,
   usePullRequestDescription,
   usePullRequestFiles,
 } from '../hooks/usePullRequestFiles.ts';
 import { cx } from '../lib/cx.ts';
+import { plural } from '../lib/plural.ts';
 import { AgentActivity } from './AgentActivity.tsx';
 import styles from './PullRequestSummary.module.css';
 import { relativeTime } from './relativeTime.ts';
+import { localPlace, pullRequestLabel } from './repositoryName.ts';
 
 // The files with the most changed lines, and the newest commits. The review has the rest.
 const MAX_ROWS = 8;
@@ -28,6 +33,8 @@ export interface PullRequestSummaryProps {
   onOpenReview: () => void;
   // Set only when you can close it from here, which is when you wrote it.
   onClose: (() => void) | undefined;
+  // Takes a local review out of the Inbox.
+  onRemove: () => void;
 }
 
 export function PullRequestSummary({
@@ -37,6 +44,7 @@ export function PullRequestSummary({
   agentTask,
   onOpenReview,
   onClose,
+  onRemove,
 }: PullRequestSummaryProps) {
   if (!pullRequest) {
     return (
@@ -46,7 +54,7 @@ export function PullRequestSummary({
     );
   }
 
-  const { author } = pullRequest;
+  const { author, local } = pullRequest;
   return (
     <Panel
       className={cx(styles.panel, className)}
@@ -56,7 +64,8 @@ export function PullRequestSummary({
       <header className={styles.header}>
         <div className={styles.heading}>
           <span className={styles.context}>
-            {repositoryName ?? 'Repository'} #{pullRequest.number}
+            {pullRequestLabel(pullRequest, repositoryName)}
+            {local && <StatusPill size="sm" status="local" />}
             {pullRequest.draft && <StatusPill size="sm" status="draft" />}
           </span>
           <h2 id="inbox-pull-request-title" className={styles.title}>
@@ -64,13 +73,20 @@ export function PullRequestSummary({
           </h2>
           <div className={styles.context}>
             <span>
-              {author?.login ?? 'An unknown author'}
-              {author?.bot && ' (automated)'} opened {relativeTime(pullRequest.createdAt)}
+              {local ? (
+                `Changed ${relativeTime(pullRequest.updatedAt)}`
+              ) : (
+                <>
+                  {author?.login ?? 'An unknown author'}
+                  {author?.bot && ' (automated)'} opened {relativeTime(pullRequest.createdAt)}
+                </>
+              )}
             </span>
             <span>
               <code className={styles.branch}>{pullRequest.headBranch}</code> →{' '}
               <code className={styles.branch}>{pullRequest.baseBranch}</code>
             </span>
+            {local && <span>{localPlace(local)}</span>}
           </div>
         </div>
         <div className={styles.actions}>
@@ -82,9 +98,15 @@ export function PullRequestSummary({
               Close
             </Button>
           )}
-          <a className={styles.github} href={pullRequest.url} target="_blank" rel="noreferrer">
-            Open in GitHub
-          </a>
+          {local ? (
+            <button type="button" className={styles.github} onClick={onRemove}>
+              Remove from Inbox
+            </button>
+          ) : (
+            <a className={styles.github} href={pullRequest.url} target="_blank" rel="noreferrer">
+              Open in GitHub
+            </a>
+          )}
         </div>
       </header>
       {/* The key starts each pull request scrolled to the top. */}
@@ -93,11 +115,20 @@ export function PullRequestSummary({
           {agentTask && (
             <AgentActivity key={agentTask.id} task={agentTask} className={styles.agent} />
           )}
-          <Description pullRequest={pullRequest} />
-          <div className={styles.changes}>
-            <Files pullRequest={pullRequest} />
-            <Commits pullRequest={pullRequest} />
-          </div>
+          {local ? (
+            <div className={styles.localChanges}>
+              <UncommittedFiles pullRequest={pullRequest} branchSha={local.branchSha} />
+              <Commits pullRequest={pullRequest} />
+            </div>
+          ) : (
+            <>
+              <Description pullRequest={pullRequest} />
+              <div className={styles.changes}>
+                <Files pullRequest={pullRequest} />
+                <Commits pullRequest={pullRequest} />
+              </div>
+            </>
+          )}
         </div>
       </div>
     </Panel>
@@ -120,7 +151,12 @@ function Description({ pullRequest }: { pullRequest: PullRequest }) {
 }
 
 function Files({ pullRequest }: { pullRequest: PullRequest }) {
-  const changes = usePullRequestFiles(pullRequest.id, pullRequest.headSha, pullRequest.baseBranch);
+  const changes = usePullRequestFiles(
+    pullRequest.id,
+    pullRequest.headSha,
+    pullRequest.baseBranch,
+    localVersion(pullRequest),
+  );
   if (!changes.data) {
     return (
       <Section title="Files changed">
@@ -130,13 +166,37 @@ function Files({ pullRequest }: { pullRequest: PullRequest }) {
   }
 
   const { files } = changes.data;
+  return <FileSection title={`${plural(files.length, 'file')} changed`} files={files} />;
+}
+
+// What a local review's folder has that its branch doesn't.
+function UncommittedFiles({
+  pullRequest,
+  branchSha,
+}: {
+  pullRequest: PullRequest;
+  branchSha: string;
+}) {
+  const changes = usePullRequestChangesSince(pullRequest.id, branchSha, pullRequest.headSha);
+  if (!changes.data) {
+    return (
+      <Section title="Uncommitted changes">
+        <Pending name="files" query={changes} />
+      </Section>
+    );
+  }
+  if (changes.data.files.length === 0) return null;
+  return <FileSection title="Uncommitted changes" files={changes.data.files} />;
+}
+
+function FileSection({ title, files }: { title: string; files: readonly PullRequestFile[] }) {
   const largest = [...files]
     .sort((a, b) => b.additions + b.deletions - (a.additions + a.deletions))
     .slice(0, MAX_ROWS);
   const hidden = files.length - largest.length;
   return (
     <Section
-      title={`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
+      title={title}
       accessory={
         <DiffStat
           additions={files.reduce((total, file) => total + file.additions, 0)}
@@ -170,7 +230,11 @@ function Files({ pullRequest }: { pullRequest: PullRequest }) {
 }
 
 function Commits({ pullRequest }: { pullRequest: PullRequest }) {
-  const commits = usePullRequestCommits(pullRequest.id, pullRequest.headSha);
+  const commits = usePullRequestCommits(
+    pullRequest.id,
+    pullRequest.headSha,
+    localVersion(pullRequest),
+  );
   if (!commits.data) {
     return (
       <Section title="Commits">

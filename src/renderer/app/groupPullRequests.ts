@@ -1,12 +1,14 @@
 import type { PullRequest, ReviewState } from '../../shared/contracts/pull-requests.ts';
 
 export interface PullRequestGroup {
-  state: ReviewState;
+  // Branches that aren't pull requests yet are in one group, whatever their review state.
+  state: ReviewState | 'local';
   pullRequests: PullRequest[];
 }
 
-// What needs you comes first, then what waits on others.
-const groupOrder: readonly ReviewState[] = [
+// Your own branches come first, then what needs you, then what waits on others.
+const groupOrder: readonly PullRequestGroup['state'][] = [
+  'local',
   'action-required',
   'ready-for-rereview',
   'in-progress',
@@ -22,7 +24,9 @@ export function groupPullRequests(pullRequests: readonly PullRequest[]): PullReq
   return groupOrder
     .map((state) => ({
       state,
-      pullRequests: pullRequests.filter((pull) => pull.reviewState === state),
+      pullRequests: pullRequests.filter(
+        (pull) => (pull.local ? 'local' : pull.reviewState) === state,
+      ),
     }))
     .filter((group) => group.pullRequests.length > 0);
 }

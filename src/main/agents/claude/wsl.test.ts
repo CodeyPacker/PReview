@@ -151,7 +151,7 @@ describe('prepareWslIsolation', () => {
       return Promise.resolve({ stdout });
     };
 
-    const isolation = await prepareWslIsolation('C:\\worktree', 'Ubuntu', run);
+    const isolation = await prepareWslIsolation('C:\\worktree', 'Ubuntu', { run });
 
     const cache = '/home/me/.cache/preview/agent-packages';
     expect(commands).toContainEqual(['mkdir', '-p', cache]);

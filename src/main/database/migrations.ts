@@ -652,4 +652,38 @@ export const migrations: readonly Migration[] = [
     // but offer only new fixed-outline generations for resume.
     sql: `ALTER TABLE tours ADD COLUMN outline_version INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 33,
+    name: 'local_reviews',
+    // A branch on this computer reviewed before it is a pull request. It also has a row in
+    // pull_requests, with a negative number, so drafts, findings, marks and rounds work the
+    // same. head_sha there is a snapshot commit of the branch with its uncommitted files.
+    // branch_sha is the branch's own last commit. ref_key names the Git refs that keep the
+    // snapshots. adopted_at is set once the branch is a pull request, and the row then gets its
+    // real number.
+    // local_agent_edits has the snapshots from before and after an agent worked in the user's
+    // own folder, so its edits can be undone. after_sha is null while it works.
+    sql: `
+      CREATE TABLE local_reviews (
+        pull_request_id INTEGER PRIMARY KEY REFERENCES pull_requests (id) ON DELETE CASCADE,
+        ref_key TEXT NOT NULL UNIQUE,
+        folder TEXT,
+        branch_sha TEXT NOT NULL,
+        merge_base TEXT NOT NULL,
+        commit_count INTEGER NOT NULL CHECK (commit_count >= 0),
+        uncommitted_count INTEGER NOT NULL CHECK (uncommitted_count >= 0),
+        missing INTEGER NOT NULL DEFAULT 0 CHECK (missing IN (0, 1)),
+        adopted_at TEXT
+      ) STRICT;
+
+      CREATE TABLE local_agent_edits (
+        task_id INTEGER PRIMARY KEY REFERENCES agent_tasks (id) ON DELETE CASCADE,
+        folder TEXT NOT NULL,
+        before_sha TEXT NOT NULL,
+        after_sha TEXT,
+        file_count INTEGER NOT NULL DEFAULT 0,
+        undone_at TEXT
+      ) STRICT;
+    `,
+  },
 ];

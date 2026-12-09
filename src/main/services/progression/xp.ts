@@ -159,7 +159,7 @@ interface Reward {
 
 // Records one award with the multiplier the review's active time gives now, so later review
 // time doesn't change it. An award whose key is already recorded adds nothing. Returns
-// whether it was added.
+// whether it was added. A local review earns nothing until its branch is a pull request.
 function award(db: DatabaseSync, reward: Reward): boolean {
   const pullRequest = db
     .prepare(
@@ -167,7 +167,7 @@ function award(db: DatabaseSync, reward: Reward): boolean {
        FROM pull_requests p
        JOIN repositories r ON r.id = p.repository_id
        LEFT JOIN review_progress rp ON rp.pull_request_id = p.id
-       WHERE p.id = ?`,
+       WHERE p.id = ? AND p.number > 0`,
     )
     .get(reward.pullRequestId) as
     | {
@@ -239,6 +239,26 @@ export function awardFinding(db: DatabaseSync, findingId: number): boolean {
     findingId,
     category: finding.category,
   });
+}
+
+// Awards what the reviewer found while the review was local, once its pull request merges.
+// Comments sent then have no thread on GitHub to resolve, so merging the fix resolves them.
+export function awardLocalWork(db: DatabaseSync, pullRequestId: number): void {
+  const findings = db
+    .prepare(`SELECT id FROM review_findings WHERE pull_request_id = ? AND resolution = 'resolved'`)
+    .all(pullRequestId) as { id: number }[];
+  for (const { id } of findings) awardFinding(db, id);
+  const comments = db
+    .prepare(
+      `SELECT c.id FROM review_comments c JOIN review_submissions s ON s.id = c.submission_id
+       WHERE c.pull_request_id = ? AND c.validation = 'validated'
+         AND s.provider_review_id LIKE 'local:%'`,
+    )
+    .all(pullRequestId) as { id: number }[];
+  for (const { id } of comments) {
+    db.prepare(`UPDATE review_comments SET resolution = 'resolved' WHERE id = ?`).run(id);
+    awardComment(db, id);
+  }
 }
 
 // A sent line comment earns XP the same way, once its category is set. The category is fixed

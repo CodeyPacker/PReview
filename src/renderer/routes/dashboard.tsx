@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   ArrowRight,
   Bot,
+  GitBranch,
   Bug,
   Calendar,
   CircleDot,
@@ -117,7 +118,9 @@ function DashboardPage() {
       ),
     [pullRequestState],
   );
-  const pending = pullRequests.filter((pull) => PENDING_STATES.includes(pull.reviewState));
+  const pending = pullRequests.filter(
+    (pull) => !pull.local && PENDING_STATES.includes(pull.reviewState),
+  );
   const recent = pullRequests.filter((pull) => pull.opened).slice(0, RECENT_SHOWN);
   const pullRequestById = useMemo(
     () => new Map(pullRequests.map((pull) => [pull.id, pull])),
@@ -146,20 +149,27 @@ function DashboardPage() {
     </Button>
   );
 
+  const titleOf = (pull: PullRequest) =>
+    pull.local ? pull.title : `#${pull.number} ${pull.title}`;
+
   const pullRequestRow = (pull: PullRequest, trailing: React.ReactNode) => (
     <ListItem
       key={pull.id}
       density="sm"
       onClick={() => openReview(pull.id)}
       leading={
-        <Avatar
-          name={pull.author?.login ?? 'Unknown author'}
-          src={pull.author?.avatarUrl}
-          size="md"
-        />
+        pull.local ? (
+          <IconTile icon={<GitBranch />} tone="info" size="md" />
+        ) : (
+          <Avatar
+            name={pull.author?.login ?? 'Unknown author'}
+            src={pull.author?.avatarUrl}
+            size="md"
+          />
+        )
       }
       eyebrow={repositoryNames.get(pull.repositoryId)}
-      title={`#${pull.number} ${pull.title}`}
+      title={titleOf(pull)}
       meta={relativeTime(pull.updatedAt)}
       trailing={trailing}
     />
@@ -323,7 +333,7 @@ function DashboardPage() {
                           onClick={() => openReview(task.pullRequestId)}
                           leading={<IconTile icon={<Bot />} tone="info" size="md" />}
                           eyebrow={pull && repositoryNames.get(pull.repositoryId)}
-                          title={pull ? `#${pull.number} ${pull.title}` : 'Pull request'}
+                          title={pull ? titleOf(pull) : 'Pull request'}
                           meta={
                             task.queue
                               ? `${task.queue.position} of ${task.queue.total} in queue`

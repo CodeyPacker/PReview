@@ -321,3 +321,50 @@
   transition: none;
   user-select: none;
 }
+
+/* A branch that isn't a pull request yet has its name beside the tabs. */
+.localTabs {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+}
+
+.localTabs .headerActions {
+  grid-column: 3;
+}
+
+.localIdentity {
+  grid-row: 1;
+  grid-column: 2;
+  align-self: center;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.localBranch {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-secondary);
+  font: 400 var(--text-md) / 18px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nothingLeft {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-12);
+  text-align: center;
+}
+
+.nothingLeft h2 {
+  margin: 0;
+}
+
+.nothingLeftActions {
+  display: flex;
+  gap: var(--space-8);
+}

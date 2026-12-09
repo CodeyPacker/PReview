@@ -174,7 +174,7 @@ describe('saved tour storage', () => {
         migrations.filter((migration) => migration.version <= 30),
       );
       previous.prepare("INSERT INTO settings (key, value) VALUES ('test', 'kept')").run();
-      expect(migrate(previous)).toBe(32);
+      expect(migrate(previous)).toBe(33);
       expect(previous.prepare("SELECT value FROM settings WHERE key = 'test'").get()).toMatchObject(
         { value: 'kept' },
       );

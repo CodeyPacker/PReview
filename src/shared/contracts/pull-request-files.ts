@@ -34,6 +34,8 @@ export const pullRequestChangesSchema = z.object({
   headSha: commitShaSchema,
   // The commit the pull request branched from, which the diff is taken against.
   mergeBase: commitShaSchema,
+  // Set for a local review: the branch's last commit. headSha adds the uncommitted files to it.
+  branchSha: commitShaSchema.optional(),
   files: z.array(pullRequestFileSchema),
 });
 export type PullRequestChanges = z.infer<typeof pullRequestChangesSchema>;

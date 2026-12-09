@@ -26,6 +26,8 @@ interface ReviewAgentPopupProps {
   onOpenChange: (open: boolean) => void;
   hidden: boolean;
   pullRequestLabel: string;
+  // The review is of a branch that isn't a pull request yet.
+  local?: boolean;
   context?: ReviewQuestionContext;
   reference?: ReviewLineReference;
   onComment?: () => void;
@@ -43,6 +45,7 @@ export function ReviewAgentPopup({
   onOpenChange,
   hidden,
   pullRequestLabel,
+  local = false,
   context,
   reference,
   onComment,
@@ -165,7 +168,7 @@ export function ReviewAgentPopup({
                     <p className={styles.message}>
                       {agentsLoading
                         ? 'Loading agent activity…'
-                        : 'No agent run for this pull request yet.'}
+                        : `No agent run for this ${local ? 'branch' : 'pull request'} yet.`}
                     </p>
                   )}
                   {reference || context ? (
@@ -173,6 +176,7 @@ export function ReviewAgentPopup({
                       key={JSON.stringify(reference ?? context)}
                       context={reference ?? context!}
                       input={input}
+                      subject={local ? 'branch' : 'pull request'}
                       onComment={
                         onComment &&
                         (() => {
@@ -247,10 +251,12 @@ export function ReviewAgentPopup({
 function ReviewLineQuestion({
   context,
   input,
+  subject,
   onComment,
 }: {
   context: ReviewLineReference | ReviewQuestionContext;
   input: RefObject<HTMLInputElement | null>;
+  subject: 'branch' | 'pull request';
   onComment?: () => void;
 }) {
   const [question, setQuestion] = useState('');
@@ -265,7 +271,7 @@ function ReviewLineQuestion({
     ? 'Ask Claude about these lines'
     : file
       ? 'Ask Claude about this file'
-      : 'Ask Claude about this pull request';
+      : `Ask Claude about this ${subject}`;
 
   useEffect(() => {
     if (messages.length) bottom.current?.scrollIntoView({ block: 'nearest' });
@@ -299,7 +305,7 @@ function ReviewLineQuestion({
     >
       <div className={styles.reference}>
         <code title={file}>
-          {file ?? 'Pull request'}
+          {file ?? (subject === 'branch' ? 'Branch' : 'Pull request')}
           {reference &&
             `:${reference.first}${reference.first !== reference.last ? `–${reference.last}` : ''}`}
         </code>
@@ -332,7 +338,7 @@ function ReviewLineQuestion({
               ? 'Ask about these lines…'
               : file
                 ? 'Ask about this file…'
-                : 'Ask about this pull request…'
+                : `Ask about this ${subject}…`
           }
           value={question}
           maxLength={2000}

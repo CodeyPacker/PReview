@@ -1,5 +1,13 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import type { PullRequestChanges } from '../../shared/contracts/pull-request-files.ts';
+import type { PullRequest } from '../../shared/contracts/pull-requests.ts';
+
+// Changes when a local review's files are committed or its base moves. Its head stays the same
+// then, because the files do.
+export function localVersion(pullRequest: PullRequest | undefined): string | undefined {
+  const local = pullRequest?.local;
+  return local && `${local.branchSha}:${local.mergeBase}`;
+}
 
 // The files a pull request changes, read from GitHub when a review opens. The synced head
 // commit and base branch are in the key, so a push or a retarget reads the list again.
@@ -7,9 +15,11 @@ export function usePullRequestFiles(
   pullRequestId: number,
   syncedHeadSha: string | undefined,
   syncedBaseBranch: string | undefined,
+  // See localVersion.
+  version?: string,
 ) {
   return useQuery({
-    queryKey: ['pullRequestFiles', pullRequestId, syncedHeadSha, syncedBaseBranch],
+    queryKey: ['pullRequestFiles', pullRequestId, syncedHeadSha, syncedBaseBranch, version],
     queryFn: () => window.preview.pullRequestFiles.list(pullRequestId),
     enabled: syncedHeadSha !== undefined,
   });
@@ -30,9 +40,13 @@ export function usePullRequestDescription(
 }
 
 // The pull request's commits. The head commit is in the key, so a push reads them again.
-export function usePullRequestCommits(pullRequestId: number, headSha: string | undefined) {
+export function usePullRequestCommits(
+  pullRequestId: number,
+  headSha: string | undefined,
+  version?: string,
+) {
   return useQuery({
-    queryKey: ['pullRequestCommits', pullRequestId, headSha],
+    queryKey: ['pullRequestCommits', pullRequestId, headSha, version],
     queryFn: () => window.preview.pullRequestFiles.listCommits(pullRequestId),
     enabled: headSha !== undefined,
   });

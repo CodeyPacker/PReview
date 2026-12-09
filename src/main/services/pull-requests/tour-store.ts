@@ -28,7 +28,7 @@ export class TourStore {
   identity(pullRequestId: number): TourIdentity {
     const row = this.db
       .prepare(
-        `SELECT r.github_owner || '/' || r.github_name AS repository,
+        `SELECT COALESCE(r.github_owner || '/' || r.github_name, r.path) AS repository,
       p.provider_id AS providerId, p.number FROM pull_requests p
       JOIN repositories r ON r.id = p.repository_id WHERE p.id = ?`,
       )

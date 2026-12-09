@@ -149,7 +149,7 @@ export async function findWslClaude(distro: string, run: Exec = exec): Promise<C
 export async function prepareWslIsolation(
   worktree: string,
   distro: string,
-  run: Exec = exec,
+  { ownFolder = false, run = exec }: { ownFolder?: boolean; run?: Exec } = {},
 ): Promise<Isolation> {
   const temp = await wslRun(distro, ['mktemp', '-d', '/tmp/pv-XXXXXX'], run);
   const root = toWslPath(await realpath(worktree));
@@ -169,17 +169,20 @@ export async function prepareWslIsolation(
       npm_config_update_notifier: 'false',
       npm_config_userconfig: `${temp}/npmrc`,
       PNPM_HOME: `${temp}/pnpm`,
-      npm_config_virtual_store_dir: `${temp}/${PNPM_VIRTUAL_STORE}`,
+      ...(!ownFolder && { npm_config_virtual_store_dir: `${temp}/${PNPM_VIRTUAL_STORE}` }),
     },
     sandbox,
-    // node_modules links into the temp folder, so it goes too when pnpm used it.
+    // node_modules links into the temp folder, so it goes too when pnpm used it. The user's own
+    // folder keeps its node_modules.
     close: () =>
       wslRun(
         distro,
         [
           'sh',
           '-c',
-          'if [ -d "$1/$2" ]; then rm -rf "$3/node_modules"; fi; rm -rf "$1"',
+          ownFolder
+            ? 'rm -rf "$1"'
+            : 'if [ -d "$1/$2" ]; then rm -rf "$3/node_modules"; fi; rm -rf "$1"',
           'sh',
           temp,
           PNPM_VIRTUAL_STORE,

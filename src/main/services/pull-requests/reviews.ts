@@ -26,6 +26,8 @@ import type {
   ReattachReviewDraftsInput,
   ReviewDraft,
 } from '../../../shared/contracts/review-drafts.ts';
+import type { LocalReviews } from '../local-reviews/local-reviews.ts';
+import { awardLocalWork } from '../progression/xp.ts';
 import { listReviewDrafts } from './drafts.ts';
 import { findingsMarkdown, listReviewFindings } from './findings.ts';
 import { recordSentComments, syncCommentResolutions } from './comments.ts';
@@ -44,6 +46,8 @@ const marker = (submissionId: string) => `<!-- preview-submission:${submissionId
 export interface PullRequestReviewsDeps {
   db: DatabaseSync;
   provider: GitProvider;
+  // Branches on this computer that aren't pull requests yet.
+  local?: Pick<LocalReviews, 'isLocal' | 'refresh' | 'reader'>;
   // Tells the user what happened to a queued review once it is sent or dropped.
   notify: (title: string, body: string) => void;
   log: { warn(...args: unknown[]): void };
@@ -70,6 +74,7 @@ export class PullRequestReviews {
   // The pull request's published review threads. Reading them also brings the sent
   // comments' resolutions up to date, which may award XP.
   async listThreads(pullRequestId: number): Promise<ReviewThread[]> {
+    if (this.deps.local?.isLocal(pullRequestId)) return [];
     const { repository, number } = this.find(pullRequestId);
     const threads = await this.deps.provider.getReviewThreads(repository, number);
     syncCommentResolutions(this.deps.db, pullRequestId, threads);
@@ -115,17 +120,16 @@ export class PullRequestReviews {
     // it. A comment on the new file moves with the commits since it was written.
     const movable = (draft: ReviewDraft) =>
       !draft.outdated && draft.mergeBase === mergeBase && draft.side === 'modified';
-    const { repository } = this.find(pullRequestId);
     const changes = new Map<string, ProviderChangedFile[] | null>();
     for (const sha of new Set(stale.filter(movable).map((draft) => draft.headSha))) {
-      changes.set(sha, await this.compare(repository, sha, headSha));
+      changes.set(sha, await this.compare(pullRequestId, sha, headSha));
     }
 
     const place = (draft: ReviewDraft): { startLine: number | null; line: number } | null => {
       if (draft.outdated || draft.mergeBase !== mergeBase) return null;
       if (draft.side === 'original') return { startLine: draft.startLine, line: draft.line };
       const compared = changes.get(draft.headSha);
-      if (!compared || compared.length >= MAX_COMPARED_FILES) return null;
+      if (!compared) return null;
       // A file that moved or was removed can't be followed.
       if (compared.some((file) => file.previousPath === draft.path)) return null;
       const file = compared.find((item) => item.path === draft.path);
@@ -315,10 +319,14 @@ export class PullRequestReviews {
     if (verdict !== 'approve' && body.trim() === '' && findingIds.length === 0) {
       return { status: 'rejected', message: 'Write a summary to comment or request changes.' };
     }
-    const { repository, number } = this.find(pullRequestId);
+    const local = this.deps.local?.isLocal(pullRequestId) ?? false;
+    if (local && !sendToAgent) {
+      return { status: 'rejected', message: 'This branch has no pull request to review yet.' };
+    }
+    const target = local ? undefined : this.find(pullRequestId);
     // An earlier review that may have reached GitHub would otherwise be sent again with
     // these drafts.
-    const recovered = await this.recover(pullRequestId);
+    const recovered = local ? false : await this.recover(pullRequestId);
 
     const wanted = new Set(draftIds);
     const remaining = listReviewDrafts(this.deps.db, pullRequestId).filter((draft) =>
@@ -347,12 +355,12 @@ export class PullRequestReviews {
     }
     // The agent works on the branch as it is now, so the review must be of that.
     if (sendToAgent) {
-      const refs = await this.deps.provider.getPullRequestRefs(repository, number);
-      if (refs.headSha !== headSha) {
+      if ((await this.currentHead(pullRequestId, local)) !== headSha) {
         return {
           status: 'rejected',
-          message:
-            'The branch has new commits since you reviewed it. Reload and review them first.',
+          message: local
+            ? 'The files changed since you reviewed them. Show the changes first.'
+            : 'The branch has new commits since you reviewed it. Reload and review them first.',
         };
       }
     }
@@ -389,9 +397,14 @@ export class PullRequestReviews {
         sendToAgent ? 1 : 0,
       );
 
+    // Nobody else reads a local review, so it only goes to the agent.
+    if (!target) {
+      this.confirm(id, `local:${id}`);
+      return { status: 'submitted' };
+    }
     let posted: { id: string };
     try {
-      posted = await this.deps.provider.submitReview(repository, number, {
+      posted = await this.deps.provider.submitReview(target.repository, target.number, {
         verdict,
         body: text,
         headSha,
@@ -413,6 +426,16 @@ export class PullRequestReviews {
     }
     this.confirm(id, posted.id);
     return { status: 'submitted' };
+  }
+
+  // The commit the branch is at now, read from its folder or the provider.
+  private async currentHead(pullRequestId: number, local: boolean): Promise<string | undefined> {
+    if (local) {
+      await this.deps.local?.refresh(pullRequestId);
+      return (await this.deps.local?.reader(pullRequestId))?.current?.headSha;
+    }
+    const { repository, number } = this.find(pullRequestId);
+    return (await this.deps.provider.getPullRequestRefs(repository, number)).headSha;
   }
 
   // Asks GitHub whether each unconfirmed review of the pull request arrived. One that did is
@@ -508,6 +531,7 @@ export class PullRequestReviews {
       throw error;
     }
     saveMergedPullRequest(this.deps.db, pullRequestId, repository);
+    awardLocalWork(this.deps.db, pullRequestId);
     return { status: 'merged' };
   }
 
@@ -555,14 +579,18 @@ export class PullRequestReviews {
   }
 
   // The files that changed between two commits, or null when GitHub no longer has one of them,
-  // such as after a force push.
+  // such as after a force push, or cut its list short.
   private async compare(
-    repository: string,
+    pullRequestId: number,
     baseSha: string,
     headSha: string,
   ): Promise<ProviderChangedFile[] | null> {
+    const local = await this.deps.local?.reader(pullRequestId, [baseSha, headSha]);
+    if (local) return local.changesBetween(baseSha, headSha).catch(() => null);
+    const { repository } = this.find(pullRequestId);
     try {
-      return await this.deps.provider.getChangesBetween(repository, baseSha, headSha);
+      const files = await this.deps.provider.getChangesBetween(repository, baseSha, headSha);
+      return files.length >= MAX_COMPARED_FILES ? null : files;
     } catch (error) {
       if (error instanceof GitHubApiError && (error.status === 404 || error.status === 422)) {
         return null;

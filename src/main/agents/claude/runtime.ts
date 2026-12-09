@@ -11,7 +11,8 @@ export interface ClaudeRuntime {
   options: (cwd: string, executable: string) => Options;
   // Finds Claude Code, or says what the user has to fix first.
   setup: () => Promise<ClaudeSetup>;
-  isolate: (worktree: string) => Promise<Isolation>;
+  // ownFolder: the worktree is the user's own folder, so its node_modules is never deleted.
+  isolate: (worktree: string, ownFolder?: boolean) => Promise<Isolation>;
   // Turns a path Claude Code names into one on this machine.
   localPath: (path: string) => string;
   // How to sign in to Claude where Claude Code runs.
@@ -32,7 +33,7 @@ export function claudeRuntime(
         return { ...options, env: { ...options.env, PATH: path } };
       },
       setup: () => findClaude(),
-      isolate: prepareIsolation,
+      isolate: (worktree, ownFolder) => prepareIsolation(worktree, { ownFolder }),
       localPath: (path) => path,
       signInHint: 'Run `claude` in a terminal and use /login.',
     };
@@ -46,7 +47,7 @@ export function claudeRuntime(
       const problem = await checkWsl(wslDistro);
       return problem ? { problem } : findWslClaude(wslDistro);
     },
-    isolate: (worktree) => prepareWslIsolation(worktree, wslDistro),
+    isolate: (worktree, ownFolder) => prepareWslIsolation(worktree, wslDistro, { ownFolder }),
     localPath: fromWslPath,
     // WSL keeps its own Claude login, apart from the one on Windows.
     signInHint: `Run \`claude\` in ${wslDistro} (WSL) and use /login.`,

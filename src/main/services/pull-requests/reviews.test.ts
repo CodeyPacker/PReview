@@ -56,6 +56,7 @@ function setup() {
   const notify = vi.fn();
   const provider = {
     getPullRequests: vi.fn(),
+    createPullRequest: vi.fn(),
     getPullRequestRefs,
     getPullRequestFiles: vi.fn(),
     getPullRequestCommits: vi.fn(),

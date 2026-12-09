@@ -180,3 +180,25 @@
 .commits code {
   margin-inline-start: var(--space-8);
 }
+
+.localCommits {
+  display: grid;
+  margin: 0;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-md);
+  list-style: none;
+}
+
+.localCommits li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-12);
+  padding-block: var(--space-4);
+  overflow-wrap: anywhere;
+}
+
+.localCommits code {
+  color: var(--ink-secondary);
+}

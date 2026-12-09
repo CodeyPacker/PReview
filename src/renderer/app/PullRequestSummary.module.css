@@ -59,6 +59,9 @@
 
 .github {
   padding: var(--space-6) var(--space-4);
+  border: 0;
+  background: none;
+  cursor: pointer;
   border-radius: var(--radius-xs);
   color: var(--ink-secondary);
   font: 400 var(--text-base) / 20px var(--font-sans);
@@ -100,6 +103,11 @@
     grid-column: 1;
   }
 
+  .localChanges {
+    grid-row: 1 / span 2;
+    grid-column: 1;
+  }
+
   .body > .agent,
   .changes {
     grid-column: 2;
@@ -122,7 +130,8 @@
   border-top: 0;
 }
 
-.changes {
+.changes,
+.localChanges {
   display: grid;
   align-content: start;
   gap: var(--space-24);

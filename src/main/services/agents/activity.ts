@@ -65,8 +65,10 @@ export function listAgentTasks(db: DatabaseSync): AgentTask[] {
               COALESCE(t.queue_position, t.id) AS queue_order,
               t.created_at, t.started_at, t.finished_at, t.push_status, t.push_error,
               t.pushed_sha, t.ci_status, t.ci_checks,
+              e.after_sha, e.file_count, e.undone_at,
               q.id AS question_id, q.questions, q.created_at AS question_created_at
        FROM agent_tasks t
+       LEFT JOIN local_agent_edits e ON e.task_id = t.id
        LEFT JOIN agent_questions q ON q.task_id = t.id AND q.status = 'pending'
        ORDER BY t.id DESC`,
     )
@@ -87,6 +89,9 @@ export function listAgentTasks(db: DatabaseSync): AgentTask[] {
     pushed_sha: string | null;
     ci_status: NonNullable<AgentTask['ci']>['status'] | null;
     ci_checks: string | null;
+    after_sha: string | null;
+    file_count: number | null;
+    undone_at: string | null;
     question_id: number | null;
     questions: string | null;
     question_created_at: string | null;
@@ -124,6 +129,10 @@ export function listAgentTasks(db: DatabaseSync): AgentTask[] {
           checks: agentCheckSchema.array().parse(JSON.parse(row.ci_checks ?? '[]')),
         }
       : null,
+    edits:
+      row.after_sha === null
+        ? null
+        : { files: row.file_count ?? 0, undone: row.undone_at !== null },
     createdAt: row.created_at,
     startedAt: row.started_at,
     finishedAt: row.finished_at,

@@ -26,7 +26,8 @@ interface Deps {
 }
 
 interface Located {
-  fullName: string;
+  // owner/name. Null without a GitHub remote.
+  fullName: string | null;
   // The repository's folder on this machine, when it is there.
   clonePath: string | null;
 }
@@ -49,6 +50,7 @@ export class RepositorySearch {
     if (clonePath && (await this.hasCommit(clonePath, headSha))) {
       return this.searchClone(clonePath, headSha, query);
     }
+    if (!fullName) throw new Error('The repository folder is missing.');
     return this.searchProvider(fullName, headSha, query);
   }
 
@@ -68,9 +70,10 @@ export class RepositorySearch {
           status: string;
         }
       | undefined;
-    if (!row?.github_owner || !row.github_name) throw new Error('Pull request not found.');
+    if (!row) throw new Error('Pull request not found.');
     return {
-      fullName: `${row.github_owner}/${row.github_name}`,
+      fullName:
+        row.github_owner && row.github_name ? `${row.github_owner}/${row.github_name}` : null,
       clonePath: row.status === 'available' ? row.path : null,
     };
   }

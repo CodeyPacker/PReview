@@ -179,7 +179,7 @@ export class PullRequestSync {
       const seen =
         this.synced.has(repository.id) ||
         this.deps.db
-          .prepare('SELECT 1 FROM pull_requests WHERE repository_id = ? LIMIT 1')
+          .prepare('SELECT 1 FROM pull_requests WHERE repository_id = ? AND number > 0 LIMIT 1')
           .get(repository.id) !== undefined;
       try {
         replacePullRequests(
@@ -226,7 +226,10 @@ export class PullRequestSync {
     const fresh = listPullRequests(this.deps.db).filter((pull) => {
       const repository = announced.get(pull.repositoryId);
       return (
-        repository && !before.has(pull.id) && pull.author?.login.toLowerCase() !== repository.login
+        repository &&
+        !pull.local &&
+        !before.has(pull.id) &&
+        pull.author?.login.toLowerCase() !== repository.login
       );
     });
     const [first] = fresh;

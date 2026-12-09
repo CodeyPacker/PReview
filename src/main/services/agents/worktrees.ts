@@ -8,7 +8,8 @@ import type { Git } from '../repositories/git-info.ts';
 import { readFileInside } from '../../security/read-inside.ts';
 
 export type OpenWorktreeResult =
-  | { status: 'ready'; path: string }
+  // ownFolder: the user's own folder, for a local review, and not a separate copy.
+  | { status: 'ready'; path: string; ownFolder?: boolean }
   // The agent can't start. reason says why and what to do, and is safe to show.
   | { status: 'blocked'; reason: string };
 

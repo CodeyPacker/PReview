@@ -31,6 +31,7 @@ type Row =
   | { kind: 'file'; file: PullRequestFile }
   | { kind: 'group'; group: 'tour' | 'other' | 'support'; count: number };
 export const SINCE_REVIEW = 'since-review';
+export const UNCOMMITTED = 'uncommitted';
 
 export interface ChangedFilesProps {
   id?: string;
@@ -39,6 +40,8 @@ export interface ChangedFilesProps {
   commits?: readonly PullRequestCommit[];
   // Adds the choice of the changes since the last submitted review.
   hasLastReview?: boolean;
+  // Adds the choice of a local review's uncommitted changes.
+  hasUncommitted?: boolean;
   // Undefined shows all changes of the pull request. SINCE_REVIEW shows the changes since the
   // last submitted review.
   commitSha?: string;
@@ -73,6 +76,7 @@ export function ChangedFiles({
   className,
   commits,
   hasLastReview = false,
+  hasUncommitted = false,
   commitSha,
   onCommitChange,
   files,
@@ -194,7 +198,7 @@ export function ChangedFiles({
       padding="sm"
     >
       {onBrowseChange && <FileListSwitch browsing={false} onBrowseChange={onBrowseChange} />}
-      {commits && commits.length > 0 && (
+      {commits && (commits.length > 0 || (hasUncommitted && hasLastReview)) && (
         <Select
           block
           size="sm"
@@ -204,6 +208,7 @@ export function ChangedFiles({
           options={[
             { value: ALL_CHANGES, label: 'All changes' },
             ...(hasLastReview ? [{ value: SINCE_REVIEW, label: 'Since last review' }] : []),
+            ...(hasUncommitted ? [{ value: UNCOMMITTED, label: 'Uncommitted changes' }] : []),
             ...commits.map((commit) => ({
               value: commit.sha,
               label: `${commit.sha.slice(0, 7)} ${commit.subject}`,
@@ -254,7 +259,7 @@ export function ChangedFiles({
             : searchQuery.trim()
               ? 'No files match this search and filter.'
               : filter === 'all'
-                ? 'This pull request changes no files.'
+                ? 'There are no changed files.'
                 : 'No files match this filter.'}
         </p>
       )}

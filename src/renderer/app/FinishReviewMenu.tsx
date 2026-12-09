@@ -14,6 +14,7 @@ import type { ReviewVerdict } from '../../shared/contracts/pull-request-reviews.
 import { Button } from '../components/Button/Button.tsx';
 import { ProgressBar } from '../components/ProgressBar/ProgressBar.tsx';
 import { cx } from '../lib/cx.ts';
+import { plural } from '../lib/plural.ts';
 import styles from './FinishReviewMenu.module.css';
 
 export interface FinishReviewMenuProps {
@@ -40,10 +41,6 @@ export interface FinishReviewMenuProps {
   onClose: () => void;
 }
 
-function plural(count: number, noun: string) {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
 function listed(parts: (string | false)[]) {
   return parts.filter(Boolean).join(', ');
 }
@@ -58,7 +55,7 @@ interface ActionProps {
   onClick: () => void;
 }
 
-function Action({
+export function Action({
   icon,
   iconClassName,
   title,

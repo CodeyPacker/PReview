@@ -27,6 +27,7 @@ import {
 import styles from './AgentActivity.module.css';
 import { cx } from '../lib/cx.ts';
 import { agentStatus } from './agentStatus.ts';
+import { UndoAgentEdits } from './UndoAgentEdits.tsx';
 import { relativeTime } from './relativeTime.ts';
 
 // The feed shows this many of the latest steps.
@@ -59,6 +60,8 @@ export function AgentActivity({ task, className }: AgentActivityProps) {
   const unpushed =
     task.status === 'completed' &&
     (task.push?.status === 'waiting' || task.push?.status === 'blocked');
+  // What it changed in the user's own folder, on a local review.
+  const edits = active ? null : task.edits;
   const { data: changes = [] } = useAgentChanges(task.id, unpushed);
 
   return (
@@ -76,6 +79,15 @@ export function AgentActivity({ task, className }: AgentActivityProps) {
       )}
       {task.report && <Report report={task.report} />}
       {task.status === 'completed' && task.push && <Push push={task.push} ci={task.ci} />}
+      {edits && (
+        <p className={styles.note}>
+          {edits.undone
+            ? 'You undid these edits.'
+            : edits.files === 0
+              ? 'The agent changed no files.'
+              : 'The edits are in your folder, uncommitted.'}
+        </p>
+      )}
       {unpushed && changes.length > 0 && <Changes changes={changes} />}
       {events.length > 0 && <Feed events={events.slice(-FEED_LENGTH)} />}
       <div className={styles.actions}>
@@ -121,6 +133,9 @@ export function AgentActivity({ task, className }: AgentActivityProps) {
           <Button size="sm" loading={pending('investigate')} onClick={() => run('investigate')}>
             Investigate with Claude
           </Button>
+        )}
+        {edits && !edits.undone && edits.files > 0 && (
+          <UndoAgentEdits taskId={task.id} files={edits.files} />
         )}
         {(task.status === 'stopped' || task.status === 'failed') && (
           <Button size="sm" onClick={() => run('resume')}>

@@ -1,5 +1,6 @@
-import { RefreshCw } from 'lucide-react';
+import { GitBranch, RefreshCw } from 'lucide-react';
 import type { AgentTaskStatus } from '../../shared/contracts/agent-tasks.ts';
+import { Button } from '../components/Button/Button.tsx';
 import { IconButton } from '../components/IconButton/IconButton.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { SearchField } from '../components/SearchField/SearchField.tsx';
@@ -12,6 +13,7 @@ import { agentStatus } from './agentStatus.ts';
 import type { PullRequestGroup } from './groupPullRequests.ts';
 import styles from './PullRequestList.module.css';
 import { relativeTime } from './relativeTime.ts';
+import { pullRequestLabel } from './repositoryName.ts';
 
 export interface PullRequestListProps {
   className?: string;
@@ -32,6 +34,7 @@ export interface PullRequestListProps {
   onRepositoryChange: (value: string) => void;
   syncing: boolean;
   onRefresh: () => void;
+  onReviewBranch: () => void;
 }
 
 export function PullRequestList({
@@ -50,14 +53,23 @@ export function PullRequestList({
   onRepositoryChange,
   syncing,
   onRefresh,
+  onReviewBranch,
 }: PullRequestListProps) {
   return (
     <Panel className={cx(styles.panel, className)} aria-label="Pull requests">
       <header className={styles.header}>
         <h1 className="title-2">Inbox</h1>
         {openCount !== undefined && <span className={styles.count}>{openCount} open</span>}
+        <Button
+          className={styles.reviewBranch}
+          size="sm"
+          iconStart={<GitBranch aria-hidden />}
+          onClick={onReviewBranch}
+        >
+          Review Branch
+        </Button>
         <IconButton
-          className={cx(styles.refresh, syncing && styles.syncing)}
+          className={cx(syncing && styles.syncing)}
           variant="plain"
           tone="neutral"
           icon={<RefreshCw aria-hidden />}
@@ -108,7 +120,7 @@ export function PullRequestList({
                           <span className="headline">{pull.title}</span>
                           <span className={styles.meta}>
                             <span className={styles.repository}>
-                              {repositoryNames.get(pull.repositoryId)} #{pull.number}
+                              {pullRequestLabel(pull, repositoryNames.get(pull.repositoryId))}
                             </span>
                             <span>{relativeTime(pull.updatedAt)}</span>
                           </span>

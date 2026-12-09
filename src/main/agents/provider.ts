@@ -17,6 +17,8 @@ export interface AgentActivity {
 export interface AgentRunInput {
   // The worktree, as a real path.
   worktree: string;
+  // The worktree is the user's own folder, so its installed packages must stay.
+  ownFolder?: boolean;
   // The first message of a new session, or the next message of a resumed one.
   prompt: string;
   // Added to the agent's own system prompt.

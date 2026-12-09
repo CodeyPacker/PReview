@@ -24,6 +24,8 @@ export interface AgentReviewDialogProps {
   findingIds: number[];
   // Unresolved discussions on the pull request, which the agent also reads.
   openThreads: number;
+  // The review is of a branch that isn't a pull request yet, so GitHub gets nothing.
+  local?: boolean;
   // Called when the dialog closes after the review was sent.
   onDone?: () => void;
 }
@@ -44,6 +46,7 @@ export function AgentReviewDialog({
   draftsOutsideDiff,
   findingIds,
   openThreads,
+  local = false,
   onDone,
 }: AgentReviewDialogProps) {
   const submit = useSubmitReview();
@@ -89,7 +92,9 @@ export function AgentReviewDialog({
               <Dialog.Description className={styles.description}>
                 {queued
                   ? 'PReview couldn’t reach GitHub. Your review is saved, and the agent starts once it sends.'
-                  : 'GitHub has your review, and the agent task is queued. Its edits are pushed to this pull request when it finishes.'}
+                  : local
+                    ? 'The agent works in your folder. Its edits stay there, uncommitted, for you to review.'
+                    : 'GitHub has your review, and the agent task is queued. Its edits are pushed to this pull request when it finishes.'}
               </Dialog.Description>
               <div className={styles.actions}>
                 <Button variant="primary" onClick={() => close(false)}>
@@ -119,7 +124,7 @@ export function AgentReviewDialog({
               <Dialog.Title className="title-2">Submit to Agent</Dialog.Title>
               <Dialog.Description className={styles.description}>
                 {work
-                  ? `The agent works on ${work}.`
+                  ? `The agent works on ${work}${local ? ' in your folder' : ''}.`
                   : 'There are no comments or findings yet. Add one, or tell the agent what to do.'}
                 {draftsOutsideDiff > 0 &&
                   ` Drafts outside the diff stay here: ${draftsOutsideDiff}.`}
@@ -134,7 +139,10 @@ export function AgentReviewDialog({
               {(rejection || submit.isError) && (
                 <p className={styles.error} role="alert">
                   <CircleAlert aria-hidden />
-                  {rejection ?? 'Could not reach GitHub. Try again.'}
+                  {rejection ??
+                    (local
+                      ? 'Could not send the review. Try again.'
+                      : 'Could not reach GitHub. Try again.')}
                 </p>
               )}
               <div className={styles.actions}>

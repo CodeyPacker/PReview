@@ -49,7 +49,7 @@ export class ClaudeAgent implements AgentProvider {
     }));
     if (!signIn.signedIn) return failed(signIn.detail);
 
-    const isolation = await runtime.isolate(input.worktree);
+    const isolation = await runtime.isolate(input.worktree, input.ownFolder);
     const abort = new AbortController();
     const messages = new InputQueue();
     const activities = createActivityMapper(input.worktree, runtime.localPath);
@@ -60,7 +60,7 @@ export class ClaudeAgent implements AgentProvider {
       tools: [
         sdk.tool(
           'get_file_diff',
-          "The pull request's diff of one changed file.",
+          'The diff under review of one changed file.',
           { path: z.string().describe('The file path, relative to the repository root.') },
           ({ path }) =>
             Promise.resolve({ content: [{ type: 'text', text: input.getFileDiff(path) }] }),
