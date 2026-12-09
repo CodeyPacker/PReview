@@ -711,15 +711,17 @@ test('shows icon-only navigation with hover and keyboard labels', async () => {
     await expect(page.getByRole('button', { name: /Collapse navigation/ })).toHaveCount(0);
     await expect(dashboard).toHaveAttribute('aria-current', 'page');
 
+    // The last link's tooltip can still be fading out when the next one opens.
+    const inboxTooltip = page.getByRole('tooltip').filter({ hasText: 'Inbox' });
     await inbox.hover();
-    await expect(page.getByRole('tooltip')).toHaveText('Inbox');
+    await expect(inboxTooltip).toBeVisible();
     await page.mouse.move(200, 350);
-    await expect(page.getByRole('tooltip')).toBeHidden();
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
 
     await dashboard.focus();
     await page.keyboard.press('Tab');
     await expect(inbox).toBeFocused();
-    await expect(page.getByRole('tooltip')).toHaveText('Inbox');
+    await expect(inboxTooltip).toBeVisible();
     await page.keyboard.press('Enter');
     await expect(inbox).toHaveAttribute('aria-current', 'page');
   } finally {
@@ -2248,6 +2250,8 @@ test('adds, edits and resolves findings, and keeps published ones read-only', as
   try {
     const page = await app.firstWindow();
     await dismissGitHubPrompt(page);
+    // At this width the dialog is over the file tree's resize handle.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 960));
     await mockIpc(app, {
       'pullRequests.list': pullRequestsState('Findings'),
       'pullRequestFiles.list': {
@@ -4070,7 +4074,7 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await page
         .getByRole('radio', { name: tourProvider === 'codex' ? 'Codex' : 'Claude', exact: true })
         .check();
-      await page.screenshot({ path: '/private/tmp/preview-tour-depth.png' });
+      await page.screenshot({ path: test.info().outputPath('tour-depth.png') });
       await page.getByRole('button', { name: 'Continue', exact: true }).click();
       await expect(
         page.getByRole('heading', {
@@ -4121,7 +4125,7 @@ for (const tourProvider of ['claude', 'codex'] as const) {
           return !!explanation && !!code && explanation.x + explanation.width <= code.x + 1;
         })
         .toBe(true);
-      await page.screenshot({ path: '/private/tmp/preview-tour-split.png' });
+      await page.screenshot({ path: test.info().outputPath('tour-split.png') });
       await layout.getByRole('radio', { name: 'Stacked', exact: true }).click();
       await expect
         .poll(async () => {
@@ -4182,7 +4186,7 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await question.fill('Why this value?');
       await question.press('Enter');
       await expect(guide.getByText('Why this value?', { exact: true })).toBeVisible();
-      await page.screenshot({ path: '/private/tmp/preview-tour-experiment.png' });
+      await page.screenshot({ path: test.info().outputPath('tour-experiment.png') });
       await guide.getByRole('button', { name: 'Back', exact: true }).click();
       await expect(guide.getByRole('heading', { name: 'First change' })).toBeVisible();
       await guide.getByRole('button', { name: 'Next', exact: true }).click();

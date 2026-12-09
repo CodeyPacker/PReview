@@ -6,6 +6,8 @@ import type { Tone } from '../../styles/tones.ts';
 import { Count } from '../Count/Count.tsx';
 import styles from './NavItem.module.css';
 
+const MAX_COUNT = 99;
+
 export interface NavItemProps {
   to: LinkProps['to'];
   icon: ReactNode;
@@ -25,8 +27,8 @@ export function NavItem({ to, icon, label, count, countTone = 'danger' }: NavIte
         render={
           <Link
             to={to}
-            aria-label={label}
-            aria-description={count ? String(count) : undefined}
+            // The name includes the count as the badge shows it.
+            aria-label={count ? `${label}, ${count > MAX_COUNT ? `${MAX_COUNT}+` : count}` : label}
             className={styles.item}
             activeProps={{ className: styles.active }}
           >
@@ -37,7 +39,7 @@ export function NavItem({ to, icon, label, count, countTone = 'danger' }: NavIte
                   <Count
                     className={styles.badge}
                     value={count}
-                    max={99}
+                    max={MAX_COUNT}
                     tone={isActive ? 'accent' : countTone}
                   />
                 ) : null}

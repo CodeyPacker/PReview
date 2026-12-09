@@ -12,6 +12,11 @@ body,
   height: 100%;
 }
 
+/* Keeps every z-index in the page below the dialogs and menus, which render outside #root. */
+#root {
+  isolation: isolate;
+}
+
 body {
   margin: 0;
   overflow: hidden;
