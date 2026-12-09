@@ -18,8 +18,6 @@ import { pullRequestLabel } from './repositoryName.ts';
 export interface PullRequestListProps {
   className?: string;
   groups: readonly PullRequestGroup[];
-  // Every open pull request, including ones the filters hide.
-  openCount: number | undefined;
   repositoryNames: ReadonlyMap<number, string>;
   // The state of each pull request's latest agent task.
   agentStatuses: ReadonlyMap<number, AgentTaskStatus>;
@@ -40,7 +38,6 @@ export interface PullRequestListProps {
 export function PullRequestList({
   className,
   groups,
-  openCount,
   repositoryNames,
   agentStatuses,
   emptyMessage,
@@ -59,7 +56,6 @@ export function PullRequestList({
     <Panel className={cx(styles.panel, className)} aria-label="Pull requests">
       <header className={styles.header}>
         <h1 className="title-2">Inbox</h1>
-        {openCount !== undefined && <span className={styles.count}>{openCount} open</span>}
         <Button
           className={styles.reviewBranch}
           size="sm"

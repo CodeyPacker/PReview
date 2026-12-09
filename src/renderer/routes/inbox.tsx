@@ -134,7 +134,6 @@ function InboxPage() {
       <div className={styles.workspace}>
         <PullRequestList
           groups={groups}
-          openCount={allPullRequests?.length}
           repositoryNames={repositoryNames}
           agentStatuses={agentStatuses}
           emptyMessage={emptyMessage}

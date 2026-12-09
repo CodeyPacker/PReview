@@ -99,9 +99,9 @@ export function PullRequestSummary({
             </Button>
           )}
           {local ? (
-            <button type="button" className={styles.github} onClick={onRemove}>
+            <Button variant="destructive" onClick={onRemove}>
               Remove from Inbox
-            </button>
+            </Button>
           ) : (
             <a className={styles.github} href={pullRequest.url} target="_blank" rel="noreferrer">
               Open in GitHub

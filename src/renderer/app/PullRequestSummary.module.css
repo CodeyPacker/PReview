@@ -59,9 +59,6 @@
 
 .github {
   padding: var(--space-6) var(--space-4);
-  border: 0;
-  background: none;
-  cursor: pointer;
   border-radius: var(--radius-xs);
   color: var(--ink-secondary);
   font: 400 var(--text-base) / 20px var(--font-sans);
