@@ -4090,6 +4090,8 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await divider.focus();
       await divider.press('ArrowRight');
       await expect(divider).toHaveAttribute('aria-valuenow', String(initialWidth + 20));
+      // The panel slides to its new width, and the divider moves with it.
+      await expect.poll(async () => (await tree.boundingBox())?.width).toBe(initialWidth + 20);
       const dividerBox = await divider.boundingBox();
       if (!dividerBox) throw new Error('Missing file-tree divider');
       await page.mouse.move(
