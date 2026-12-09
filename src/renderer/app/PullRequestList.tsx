@@ -1,19 +1,23 @@
-import { GitPullRequest, RefreshCw } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import type { AgentTaskStatus } from '../../shared/contracts/agent-tasks.ts';
-import type { PullRequest } from '../../shared/contracts/pull-requests.ts';
-import { Avatar } from '../components/Avatar/Avatar.tsx';
-import { Button } from '../components/Button/Button.tsx';
+import { IconButton } from '../components/IconButton/IconButton.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { SearchField } from '../components/SearchField/SearchField.tsx';
 import { Select } from '../components/Select/Select.tsx';
 import { StatusPill } from '../components/StatusPill/StatusPill.tsx';
+import { statusPresets } from '../components/StatusPill/statusPresets.ts';
+import { cx } from '../lib/cx.ts';
+import { toneClass } from '../styles/tones.ts';
 import { agentStatus } from './agentStatus.ts';
+import type { PullRequestGroup } from './groupPullRequests.ts';
 import styles from './PullRequestList.module.css';
 import { relativeTime } from './relativeTime.ts';
 
 export interface PullRequestListProps {
   className?: string;
-  pullRequests: readonly PullRequest[];
+  groups: readonly PullRequestGroup[];
+  // Every open pull request, including ones the filters hide.
+  openCount: number | undefined;
   repositoryNames: ReadonlyMap<number, string>;
   // The state of each pull request's latest agent task.
   agentStatuses: ReadonlyMap<number, AgentTaskStatus>;
@@ -32,7 +36,8 @@ export interface PullRequestListProps {
 
 export function PullRequestList({
   className,
-  pullRequests,
+  groups,
+  openCount,
   repositoryNames,
   agentStatuses,
   emptyMessage,
@@ -47,25 +52,25 @@ export function PullRequestList({
   onRefresh,
 }: PullRequestListProps) {
   return (
-    <Panel
-      className={className}
-      title="Pull requests"
-      icon={<GitPullRequest aria-hidden />}
-      count={pullRequests.length}
-      action={
-        <Button
-          size="sm"
-          iconStart={<RefreshCw aria-hidden />}
-          loading={syncing}
+    <Panel className={cx(styles.panel, className)} aria-label="Pull requests">
+      <header className={styles.header}>
+        <h1 className="title-2">Inbox</h1>
+        {openCount !== undefined && <span className={styles.count}>{openCount} open</span>}
+        <IconButton
+          className={cx(styles.refresh, syncing && styles.syncing)}
+          variant="plain"
+          tone="neutral"
+          icon={<RefreshCw aria-hidden />}
+          label={syncing ? 'Syncing…' : 'Refresh'}
+          disabled={syncing}
+          focusableWhenDisabled
           onClick={onRefresh}
-        >
-          {syncing ? 'Syncing…' : 'Refresh'}
-        </Button>
-      }
-    >
+        />
+      </header>
       <div className={styles.filters}>
         <SearchField
-          placeholder="Filter pull requests…"
+          aria-label="Filter pull requests"
+          placeholder="Filter…"
           value={search}
           onChange={(event) => onSearchChange(event.target.value)}
         />
@@ -76,44 +81,52 @@ export function PullRequestList({
           onValueChange={onRepositoryChange}
         />
       </div>
-      {pullRequests.length === 0 ? (
+      {groups.length === 0 ? (
         <p className={styles.empty}>{emptyMessage}</p>
       ) : (
-        <ul className={styles.list}>
-          {pullRequests.map((pull) => (
-            <li key={pull.id}>
-              <button
-                type="button"
-                className={styles.item}
-                aria-current={pull.id === selectedId}
-                onClick={() => onSelect(pull.id)}
-              >
-                <Avatar
-                  name={pull.author?.login ?? 'Unknown author'}
-                  src={pull.author?.avatarUrl}
-                  size="md"
-                />
-                <span className={styles.text}>
-                  <span className={styles.repository}>
-                    {repositoryNames.get(pull.repositoryId)}
-                  </span>
-                  <span className="headline">{pull.title}</span>
-                  <span className={styles.meta}>
-                    #{pull.number} · {pull.author?.login ?? 'unknown author'} ·{' '}
-                    {relativeTime(pull.updatedAt)}
-                  </span>
-                </span>
-                <span className={styles.states}>
-                  {pull.draft && <StatusPill status="draft" />}
-                  <StatusPill status={pull.reviewState} />
-                  {agentStatuses.has(pull.id) && (
-                    <StatusPill status={agentStatus[agentStatuses.get(pull.id)!]} />
-                  )}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+        <div className={styles.groups}>
+          {groups.map(({ state, pullRequests }) => {
+            const { tone, icon: StateIcon, label } = statusPresets[state];
+            return (
+              <section key={state} className={styles.group} aria-labelledby={`inbox-${state}`}>
+                <h2 id={`inbox-${state}`} className={cx(styles.groupTitle, toneClass(tone))}>
+                  <StateIcon aria-hidden />
+                  {label}
+                  <span className={styles.count}>{pullRequests.length}</span>
+                </h2>
+                <ul className={styles.list}>
+                  {pullRequests.map((pull) => {
+                    const agent = agentStatuses.get(pull.id);
+                    return (
+                      <li key={pull.id}>
+                        <button
+                          type="button"
+                          className={styles.item}
+                          aria-current={pull.id === selectedId}
+                          onClick={() => onSelect(pull.id)}
+                        >
+                          <span className="headline">{pull.title}</span>
+                          <span className={styles.meta}>
+                            <span className={styles.repository}>
+                              {repositoryNames.get(pull.repositoryId)} #{pull.number}
+                            </span>
+                            <span>{relativeTime(pull.updatedAt)}</span>
+                          </span>
+                          {(pull.draft || agent) && (
+                            <span className={styles.states}>
+                              {pull.draft && <StatusPill size="sm" status="draft" />}
+                              {agent && <StatusPill size="sm" status={agentStatus[agent]} />}
+                            </span>
+                          )}
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
       )}
     </Panel>
   );

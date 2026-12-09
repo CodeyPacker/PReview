@@ -1,10 +1,11 @@
 /* Window layout: a floating glass sidebar beside a toolbar and a scrolling content area. */
 
 .shell {
+  --review-header-height: 56px;
   position: relative;
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
-  gap: var(--space-16);
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: var(--space-8);
   height: 100%;
   padding: var(--space-16);
   transition:
@@ -12,7 +13,7 @@
     gap 200ms ease;
 }
 
-.collapsed {
+.zen {
   grid-template-columns: 0px minmax(0, 1fr);
   gap: 0;
 }
@@ -20,64 +21,25 @@
 .sidebarSlot {
   min-width: 0;
   min-height: 0;
-  overflow: hidden;
   transition:
     opacity 200ms ease,
     visibility 200ms;
 }
 
-.collapsed .sidebarSlot {
+.zen .sidebarSlot {
   opacity: 0;
   visibility: hidden;
 }
 
-.sidebarToggle {
-  position: absolute;
-  z-index: 1;
-  bottom: var(--space-32);
-  /* Open, the tab sits inside the sidebar at its right edge. */
-  left: calc(var(--space-16) + 232px - 23px);
-  width: 22px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-right: 0;
-  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  background: var(--surface-raised);
-  color: var(--ink-secondary);
-  -webkit-app-region: no-drag;
-  transition:
-    left 200ms ease,
-    background 200ms ease;
-}
-
-.sidebarToggle > svg {
-  width: 12px;
-  height: 12px;
-}
-
-.sidebarToggle:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-/* Closed, the tab sits on the window's left edge. */
-.collapsed .sidebarToggle {
-  left: 0;
-  border-right: 1px solid var(--border);
-  border-left: 0;
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-}
-
 .sidebar {
   position: relative;
-  width: 232px;
   height: 100%;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-24);
   min-height: 0;
-  padding: var(--space-20) var(--space-12);
+  padding: var(--space-16) 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   background: var(--surface);
@@ -87,55 +49,29 @@
   user-select: none;
 }
 
-/* Native drag regions consume clicks even through sibling buttons above them. Keep the
-   draggable header clear of the tab instead of making the whole sidebar draggable. */
+/* The top edge drags the window without covering the navigation links. */
 .sidebar::before {
   content: '';
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 22px;
-  height: var(--space-20);
+  inset: 0 0 auto;
+  height: var(--space-16);
   -webkit-app-region: drag;
 }
 
+/* The PR mark is the left portion of the current wordmark. */
 .brand {
-  padding: 0 var(--space-8);
+  width: 38px;
+  height: 32px;
+  overflow: hidden;
 }
 
-/* Two copies of the wordmark, because its text is light for dark themes and dark for light
-   ones. The selectors follow the theme rules in tokens.css. */
-.wordmarkLight,
-.wordmarkDark {
+.brand img {
   display: block;
-  height: 36px;
+  height: 100%;
   width: auto;
 }
 
-.wordmarkDark {
-  display: none;
-}
-
-:global([data-theme='dark']) .wordmarkLight {
-  display: none;
-}
-
-:global([data-theme='dark']) .wordmarkDark {
-  display: block;
-}
-
-@media (prefers-color-scheme: dark) {
-  :global(:root:not([data-theme='light'])) .wordmarkLight {
-    display: none;
-  }
-
-  :global(:root:not([data-theme='light'])) .wordmarkDark {
-    display: block;
-  }
-}
-
 .footer {
-  padding: 0 var(--space-8);
   -webkit-app-region: no-drag;
 }
 
@@ -149,51 +85,21 @@
 
 .main {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   gap: var(--space-8);
   min-height: 0;
-}
-
-.toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-16);
-  user-select: none;
-  -webkit-app-region: drag;
-}
-
-.toolbar > * {
-  -webkit-app-region: no-drag;
-}
-
-.search {
-  max-width: 480px;
 }
 
 .content {
   min-height: 0;
   overflow: auto;
-  /* The shell pads the bottom, so panels end level with the sidebar. */
-  padding: 0 var(--space-16);
 }
 
 @media (prefers-reduced-motion: reduce) {
   .shell,
-  .sidebarSlot,
-  .sidebarToggle {
+  .sidebarSlot {
     transition: none;
   }
-}
-
-.review .toolbar,
-.zen .toolbar {
-  display: none;
-}
-
-.review .main,
-.zen .main {
-  grid-template-rows: minmax(0, 1fr);
 }
 
 /* macOS draws its window buttons in a strip across the top. The sidebar and page start 8px
@@ -226,8 +132,12 @@
   padding-top: 0;
 }
 
-/* With the sidebar closed the window buttons sit on the page, so the header starts after them. */
-.mac.collapsed,
+/* In Zen Mode the window buttons sit on the page, so the header starts after them. */
 .mac.zen {
   --window-controls-inset: 76px;
+}
+
+/* Review panels share the same top edge below the padded review controls. */
+.review .sidebarSlot {
+  padding-top: var(--review-header-height);
 }

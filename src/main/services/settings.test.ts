@@ -27,6 +27,14 @@ describe('settings', () => {
     expect(getSettings(db).reviewLeader).toBe('Control+Shift');
   });
 
+  it('preserves custom review shortcuts saved with the old sidebar shortcut', () => {
+    const reviewKeys = { ...defaultSettings.reviewKeys, approve: 'g' };
+    db.prepare("INSERT INTO settings (key, value) VALUES ('reviewKeys', ?)").run(
+      JSON.stringify({ ...reviewKeys, sidebar: 'b' }),
+    );
+    expect(getSettings(db).reviewKeys).toEqual(reviewKeys);
+  });
+
   it('overwrites an existing value', () => {
     updateSettings(db, { theme: 'dark' });
     expect(updateSettings(db, { theme: 'light' })).toEqual({ ...defaultSettings, theme: 'light' });

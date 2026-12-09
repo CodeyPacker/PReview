@@ -15,6 +15,7 @@ import {
   mockFileReviewMarks,
   mockIpc,
   mockReReview,
+  mockSavedTours,
   openReview,
   pullRequestsState,
 } from './mocks.ts';
@@ -259,7 +260,6 @@ test('keeps a saved setting after a restart', async () => {
       next: 'n',
       previous: 'p',
       zen: 'z',
-      sidebar: 'b',
     },
     wslDistro: 'Ubuntu',
     agentLimit: 2,
@@ -295,7 +295,6 @@ test('keeps a saved setting after a restart', async () => {
       next: 'n',
       previous: 'p',
       zen: 'z',
-      sidebar: 'b',
     },
     wslDistro: 'Ubuntu',
     agentLimit: 2,
@@ -338,7 +337,6 @@ test('rejects an invalid setting', async () => {
       next: 'n',
       previous: 'p',
       zen: 'z',
-      sidebar: 'b',
     },
     wslDistro: 'Ubuntu',
     agentLimit: 2,
@@ -665,6 +663,72 @@ test('discovers repositories in a watched folder', async () => {
   }
 });
 
+test('opens global search with the keyboard and navigates to a matching pull request', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, { 'pullRequests.list': pullRequestsState('Searchable login change') });
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: 'Search pull requests' })).toBeHidden();
+    for (const shortcut of ['Meta+k', 'Control+k']) {
+      await page.keyboard.press(shortcut);
+      const dialog = page.getByRole('dialog', { name: 'Search pull requests' });
+      const search = dialog.getByRole('searchbox');
+      await expect(search).toBeFocused();
+      await search.fill('no-match');
+      await expect(dialog.getByText('No matching pull requests.')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+    }
+    await page.keyboard.press('ControlOrMeta+k');
+    const dialog = page.getByRole('dialog', { name: 'Search pull requests' });
+    await dialog.getByRole('searchbox').fill('login');
+    await page.keyboard.press('ArrowDown');
+    await expect(dialog.getByRole('link', { name: /Searchable login change/ })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/#\/review\/1$/);
+    await expect(dialog).toBeHidden();
+  } finally {
+    await app.close();
+  }
+});
+
+test('shows icon-only navigation with hover and keyboard labels', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    const sidebar = page.locator('#main-sidebar');
+    const nav = sidebar.getByRole('navigation', { name: 'Main' });
+    const dashboard = nav.getByRole('link', { name: 'Dashboard', exact: true });
+    const inbox = nav.getByRole('link', { name: 'Inbox', exact: true });
+
+    expect((await sidebar.boundingBox())?.width).toBeLessThan(64);
+    await expect(nav).toHaveText('');
+    await expect(sidebar.getByRole('img', { name: 'PReview' })).toBeVisible();
+    await expect(sidebar.getByRole('region', { name: 'Your companion' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Collapse navigation/ })).toHaveCount(0);
+    await expect(dashboard).toHaveAttribute('aria-current', 'page');
+
+    // The last link's tooltip can still be fading out when the next one opens.
+    const inboxTooltip = page.getByRole('tooltip').filter({ hasText: 'Inbox' });
+    await inbox.hover();
+    await expect(inboxTooltip).toBeVisible();
+    await page.mouse.move(200, 350);
+    await expect(page.getByRole('tooltip')).toHaveCount(0);
+
+    await dashboard.focus();
+    await page.keyboard.press('Tab');
+    await expect(inbox).toBeFocused();
+    await expect(inboxTooltip).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(inbox).toHaveAttribute('aria-current', 'page');
+  } finally {
+    await app.close();
+  }
+});
+
 test('shows the Inbox empty state until GitHub is connected', async () => {
   const app = await launch();
   const page = await app.firstWindow();
@@ -877,6 +941,67 @@ test('applies the diff font size and word wrap settings', async () => {
   }
 });
 
+test('keeps syntax colors readable on soft added-file backgrounds in both themes', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Syntax colors'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [{ ...changedFile('example.js'), status: 'added', additions: 3, deletions: 0 }],
+      },
+      'pullRequestFiles.getDiff': {
+        original: '',
+        modified: '// A greeting\nconst greeting = "Hello";\nconst count = 42;\n',
+        unavailable: null,
+      },
+    });
+    await openReview(app, page);
+    const editor = page.locator('.modified-in-monaco-diff-editor');
+    for (const theme of ['light', 'dark'] as const) {
+      await page.evaluate((next) => {
+        document.documentElement.dataset.theme = next;
+      }, theme);
+      const syntax =
+        theme === 'light'
+          ? {
+              keyword: 'rgb(111, 63, 209)',
+              string: 'rgb(180, 35, 24)',
+              number: 'rgb(14, 124, 102)',
+              comment: 'rgb(115, 112, 135)',
+              background: 'rgb(227, 242, 233)',
+            }
+          : {
+              keyword: 'rgb(196, 167, 255)',
+              string: 'rgb(255, 156, 143)',
+              number: 'rgb(95, 211, 176)',
+              comment: 'rgb(140, 137, 160)',
+              background: 'rgb(34, 54, 43)',
+            };
+      await expect(editor.getByText('const', { exact: true }).first()).toHaveCSS(
+        'color',
+        syntax.keyword,
+      );
+      await expect(editor.getByText('"Hello"', { exact: true })).toHaveCSS('color', syntax.string);
+      await expect(editor.getByText('42', { exact: true })).toHaveCSS('color', syntax.number);
+      await expect(editor.getByText('// A greeting', { exact: true })).toHaveCSS(
+        'color',
+        syntax.comment,
+      );
+      await expect(editor.locator('.char-insert').first()).toHaveCSS(
+        'background-color',
+        syntax.background,
+      );
+      await page.screenshot({ path: test.info().outputPath(`soft-diff-${theme}.png`) });
+    }
+  } finally {
+    await app.close();
+  }
+});
+
 test('keeps split view at window size and toggles review panels independently', async () => {
   const app = await launch();
   try {
@@ -926,17 +1051,18 @@ test('keeps split view at window size and toggles review panels independently', 
       }
     });
     await openReview(app, page);
-    await expect(page.getByRole('heading', { name: 'Repository #7' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /^Changes/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
     const files = page.locator('#review-files');
     const nav = page.locator('#main-sidebar');
     const original = page.locator('.original-in-monaco-diff-editor');
     const modified = page.locator('.modified-in-monaco-diff-editor');
-    // A review opens with both panels expanded.
+    // A review opens with its navigation and file tree visible.
     await expect(nav).toBeVisible();
     await expect(files).toBeVisible();
-    await page.getByRole('button', { name: 'Collapse navigation' }).click();
     await page.getByRole('button', { name: 'Collapse changed files' }).click();
-    await expect(page.getByRole('button', { name: 'Expand navigation' })).toBeVisible();
     await expect(files).toBeHidden();
     await expect
       .poll(async () => {
@@ -960,28 +1086,7 @@ test('keeps split view at window size and toggles review panels independently', 
       })
       .toBe(true);
 
-    await page.getByRole('button', { name: 'Expand navigation' }).click();
     await expect(nav).toBeVisible();
-    // Open, the navigation tab is inside the sidebar, at its right edge.
-    await expect
-      .poll(async () => {
-        const tab = await page.getByRole('button', { name: 'Collapse navigation' }).boundingBox();
-        const sidebar = await nav.boundingBox();
-        return (
-          !!tab &&
-          !!sidebar &&
-          tab.x > sidebar.x &&
-          tab.x + tab.width <= sidebar.x + sidebar.width + 1 &&
-          tab.x + tab.width >= sidebar.x + sidebar.width - 4
-        );
-      })
-      .toBe(true);
-    // A sibling tab cannot exclude a native drag region covering the whole sidebar.
-    expect(
-      await nav.evaluate((el) => getComputedStyle(el).getPropertyValue('-webkit-app-region')),
-    ).not.toBe('drag');
-    await page.screenshot({ path: test.info().outputPath('navigation-expanded.png') });
-    await expect(files).toBeHidden();
     await page.getByRole('button', { name: 'Expand changed files' }).click();
     await expect(files).toBeVisible();
     // Open, the files tab is inside the files panel, at its right edge.
@@ -1000,17 +1105,6 @@ test('keeps split view at window size and toggles review panels independently', 
         );
       })
       .toBe(true);
-    await page.getByRole('button', { name: 'Collapse navigation' }).click();
-    await expect(nav).toBeHidden();
-    await expect
-      .poll(
-        async () =>
-          (await page.getByRole('button', { name: 'Expand navigation' }).boundingBox())?.x,
-      )
-      .toBe(0);
-    await page.screenshot({ path: test.info().outputPath('navigation-collapsed.png') });
-    await expect(files).toBeVisible();
-
     await page.getByRole('radio', { name: 'Unified', exact: true }).click();
     await expect(nav).toBeVisible();
     await expect(files).toBeVisible();
@@ -1029,7 +1123,7 @@ test('keeps split view at window size and toggles review panels independently', 
     await expect(modified.locator('.line-numbers').first()).toBeVisible();
 
     await page.getByRole('radio', { name: 'Split', exact: true }).click();
-    await expect(nav).toBeHidden();
+    await expect(nav).toBeVisible();
     await expect(files).toBeHidden();
     await expect(original.locator('.line-numbers').first()).toBeVisible();
     await page.getByRole('button', { name: 'Expand changed files' }).click();
@@ -1330,7 +1424,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     // The review has its own file search, so the global one is hidden.
     await expect(globalSearch).toBeHidden();
     await expect(thumb).toBeVisible();
-    await page.getByRole('heading', { name: 'Repository #7' }).click();
+    await page.getByRole('tab', { name: /^Changes/ }).focus();
     const thumbTop = () => thumb.evaluate((el) => parseFloat((el as HTMLElement).style.top));
     const startTop = await thumbTop();
     await page.keyboard.press('j');
@@ -1351,6 +1445,11 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     const releasedTop = await thumbTop();
     await page.waitForTimeout(120);
     expect(await thumbTop()).toBe(releasedTop);
+    await page.getByRole('tab', { name: 'Summary' }).click();
+    await expect(thumb).toBeHidden();
+    await page.getByRole('tab', { name: /^Changes/ }).click();
+    await expect(thumb).toBeVisible();
+    await expect.poll(thumbTop).toBe(releasedTop);
     await page.keyboard.down('k');
     await expect.poll(thumbTop).toBe(startTop);
     await page.keyboard.up('k');
@@ -1381,7 +1480,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     await search.fill('');
     await expect(title).toHaveText('a.ts');
     await expect.poll(thumbTop).toBe(startTop);
-    await page.getByRole('heading', { name: 'Repository #7' }).click();
+    await page.getByRole('tab', { name: /^Changes/ }).focus();
     await page.keyboard.press('Control+t');
     await expect(files).toBeHidden();
     // A comment input and an open dialog both suppress all review shortcuts.
@@ -1402,6 +1501,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
       document.querySelector('[aria-label="Comment test input"]')?.remove();
       const dialog = document.createElement('div');
       dialog.setAttribute('role', 'dialog');
+      dialog.id = 'shortcut-test-dialog';
       dialog.tabIndex = 0;
       dialog.textContent = 'Shortcut test dialog';
       document.body.append(dialog);
@@ -1415,7 +1515,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     );
     await expect.poll(thumbTop).toBe(startTop);
     await page.evaluate(() => {
-      document.querySelector('[role="dialog"]')?.remove();
+      document.getElementById('shortcut-test-dialog')?.remove();
     });
 
     await page.keyboard.press('Control+n');
@@ -1486,7 +1586,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     await expect(nav).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('shortcut-settings.png') });
     await page.evaluate(() => {
-      location.hash = '/review/1';
+      location.hash = '/review/1?tab=changes';
     });
     await expect(title).toHaveText('a.ts');
     await expect(page.getByRole('button', { name: 'Next file', exact: true })).toHaveAttribute(
@@ -1673,7 +1773,7 @@ test('submits a review, and only allows a comment on your own pull request', asy
     // Your own pull request: only a comment, and it needs a summary.
     await page.reload();
     await page.evaluate(() => {
-      location.hash = '/review/1';
+      location.hash = '/review/1?tab=changes';
     });
     await finishReviewWith(page, /^Comment/);
     const dialog = page.getByRole('dialog');
@@ -2047,7 +2147,7 @@ test('drafts, edits, deletes and publishes line comments in the diff', async () 
     // Sending the review returns to the Inbox. The mocked drafts are still there to delete.
     await expect(page).toHaveURL(/#\/inbox$/);
     await page.evaluate(() => {
-      location.hash = '/review/1';
+      location.hash = '/review/1?tab=changes';
     });
     await rangeCard.getByRole('button', { name: 'Delete draft' }).click();
     await expect(rangeCard).toBeHidden();
@@ -2150,6 +2250,8 @@ test('adds, edits and resolves findings, and keeps published ones read-only', as
   try {
     const page = await app.firstWindow();
     await dismissGitHubPrompt(page);
+    // At this width the dialog is over the file tree's resize handle.
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1280, 960));
     await mockIpc(app, {
       'pullRequests.list': pullRequestsState('Findings'),
       'pullRequestFiles.list': {
@@ -2220,7 +2322,10 @@ test('adds, edits and resolves findings, and keeps published ones read-only', as
     });
     await openReview(app, page);
 
-    const findingsPanel = page.getByRole('complementary', { name: 'Agent and findings' });
+    await page.getByRole('button', { name: 'Open review agent' }).click();
+    const agentPopup = page.getByRole('dialog', { name: 'Review agent' });
+    await agentPopup.getByRole('tab', { name: /^Findings/ }).click();
+    const findingsPanel = agentPopup.getByRole('tabpanel', { name: /^Findings/ });
     await findingsPanel.getByRole('button', { name: 'Add finding' }).click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('heading', { name: 'New finding' })).toBeVisible();
@@ -2296,7 +2401,7 @@ test('adds, edits and resolves findings, and keeps published ones read-only', as
   }
 });
 
-test('reviews agent activity and findings beside the diff', async () => {
+test('opens agent activity and findings without shrinking the diff', async () => {
   const app = await launch();
   try {
     const page = await app.firstWindow();
@@ -2406,42 +2511,48 @@ test('reviews agent activity and findings beside the diff', async () => {
       });
     });
     await openReview(app, page);
-    const panel = page.getByRole('complementary', { name: 'Agent and findings' });
-    const findings = panel.getByRole('region', { name: 'Findings' });
-    await expect(panel).toBeVisible();
+    const panel = page.getByRole('dialog', { name: 'Review agent' });
+    const launcher = page.getByRole('button', { name: /^Open review agent/ });
+    const minimize = panel.getByRole('button', { name: 'Minimize agent popup' });
+    const activityTab = panel.getByRole('tab', { name: 'Agent Activity' });
+    const findingsTab = panel.getByRole('tab', { name: /^Findings/ });
+    const findings = panel.getByRole('tabpanel', { name: /^Findings/ });
+    const diff = page.getByRole('region', { name: 'a.ts', exact: true });
+    await expect(diff).toBeVisible();
+    const diffWidth = (await diff.boundingBox())?.width;
+    await expect(panel).toBeHidden();
+    await launcher.click();
     await expect(panel.getByText('Should this round to 2 decimals?')).toBeVisible();
+    expect((await diff.boundingBox())?.width).toBe(diffWidth);
     await panel.getByRole('textbox', { name: 'Your answer' }).fill('Yes, use 2 decimals.');
-    await page.getByRole('button', { name: 'Hide agent and findings' }).click();
+    await minimize.click();
     await expect(panel).toBeHidden();
-    await page.getByRole('button', { name: 'Show agent and findings' }).click();
+    await expect(launcher).toBeFocused();
+    await launcher.click();
     await expect(panel.getByRole('textbox', { name: 'Your answer' })).toHaveValue(
       'Yes, use 2 decimals.',
     );
-    await page.getByRole('button', { name: 'Enter Zen mode' }).click();
-    await expect(panel).toBeHidden();
-    await page.getByRole('button', { name: 'Exit Zen mode' }).click();
-    await expect(panel.getByRole('textbox', { name: 'Your answer' })).toHaveValue(
-      'Yes, use 2 decimals.',
-    );
-    await expect(page.getByRole('heading', { name: 'a.ts', exact: true })).toBeVisible();
-    await page.screenshot({ path: test.info().outputPath('review-side-panel.png') });
 
+    await findingsTab.click();
     await findings.getByRole('button', { name: /Token is logged/ }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Security finding' })).toBeVisible();
+    const dialog = page
+      .getByRole('dialog')
+      .filter({ has: page.getByRole('heading', { name: 'Security finding' }) });
+    await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Resolve', exact: true }).click();
     await dialog.getByRole('button', { name: 'Back' }).click();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
     await findings.getByRole('radio', { name: 'Resolved', exact: true }).click();
     await expect(findings.getByRole('button', { name: /Token is logged/ })).toBeVisible();
     await expect(findings.getByRole('button', { name: /Input accepts/ })).toBeHidden();
     await findings.getByRole('radio', { name: 'Open', exact: true }).click();
     await expect(findings.getByRole('button', { name: /Token is logged/ })).toBeHidden();
     await findings.getByRole('button', { name: 'Add finding' }).click();
-    await expect(dialog.getByRole('heading', { name: 'New finding' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Back' }).click();
-    await dialog.getByRole('button', { name: 'Close' }).click();
+    await expect(page.getByRole('heading', { name: 'New finding' })).toBeVisible();
+    await page.getByRole('dialog').getByRole('button', { name: 'Back' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
 
+    await activityTab.click();
     await panel.getByRole('button', { name: 'Send Answer' }).click();
     expect(
       await app.evaluate(() => (globalThis as { sidePanelAnswer?: unknown }).sidePanelAnswer),
@@ -2449,31 +2560,117 @@ test('reviews agent activity and findings beside the diff', async () => {
       questionId: 9,
       answers: { 'Should this round to 2 decimals?': 'Yes, use 2 decimals.' },
     });
+    await expect(panel.getByText('Empty input is already rejected.')).toBeVisible();
+    await findingsTab.click();
     await expect(findings.getByRole('button', { name: /Input accepts/ })).toContainText(
       'Not Confirmed',
     );
-    await expect(panel.getByText('Empty input is already rejected.')).toBeVisible();
     await expect(page).toHaveURL(/review\/1/);
 
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1024, 800));
     await expect(panel).toBeVisible();
     await expect
-      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-      .toBe(true);
-    await expect
       .poll(() => panel.evaluate((element) => element.getBoundingClientRect().right <= innerWidth))
       .toBe(true);
-    await expect
-      .poll(() =>
-        page
-          .getByRole('button', { name: 'Hide agent and findings' })
-          .evaluate((element) => element.getBoundingClientRect().right <= innerWidth),
-      )
-      .toBe(true);
-    await page.screenshot({ path: test.info().outputPath('review-side-panel-narrow.png') });
-    await page.getByRole('button', { name: 'Hide agent and findings' }).click();
+    await page.screenshot({ path: test.info().outputPath('review-agent-popup.png') });
+    await minimize.click();
     await expect(panel).toBeHidden();
-    await expect(page.getByRole('heading', { name: 'a.ts', exact: true })).toBeVisible();
+    await expect(diff).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('opens the agent on diff lines and offers a draft comment on the selection', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Line questions'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [
+          {
+            ...changedFile('a.ts'),
+            hunks: [{ originalStart: 1, originalCount: 4, modifiedStart: 1, modifiedCount: 4 }],
+          },
+        ],
+      },
+      'pullRequestFiles.getDiff': {
+        original: 'const one = 1;\nconst two = 2;\nconst three = 3;\nconst four = 4;',
+        modified: 'const one = 10;\nconst two = 20;\nconst three = 30;\nconst four = 40;',
+        unavailable: null,
+      },
+      'agentTasks.list': [],
+    });
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('reviewQuestions.ask');
+      ipcMain.handle('reviewQuestions.ask', (_event, input: unknown) => {
+        Object.assign(globalThis, { lineQuestion: input });
+        return 'These constants changed.';
+      });
+    });
+    await openReview(app, page);
+    const panel = page.getByRole('dialog', { name: 'Review agent' });
+    const input = panel.getByRole('textbox', { name: 'Ask Claude about these lines' });
+    const original = page.locator('.original-in-monaco-diff-editor');
+    const modified = page.locator('.modified-in-monaco-diff-editor');
+    const highlightedLines = '[class*="commentRangeBar"]';
+
+    await original.locator('.line-numbers').getByText('2', { exact: true }).click();
+    await expect(input).toBeFocused();
+    await expect(panel.getByText('a.ts:2', { exact: true })).toBeVisible();
+    await expect(panel.getByText('Before', { exact: true })).toBeVisible();
+    await expect(original.locator(highlightedLines)).toHaveCount(1);
+    await expect(modified.locator(highlightedLines)).toHaveCount(0);
+    const first = (await modified.getByText('one', { exact: true }).boundingBox())!;
+    const middle = (await modified.getByText('two', { exact: true }).boundingBox())!;
+    const last = (await modified.getByText('three', { exact: true }).boundingBox())!;
+    await page.mouse.move(first.x + 1, first.y + first.height / 2);
+    await page.mouse.down();
+    await expect(panel).toBeVisible();
+    await page.mouse.move(middle.x + middle.width, middle.y + middle.height / 2, { steps: 4 });
+    await expect(modified.locator(highlightedLines)).toHaveCount(2);
+    await expect(original.locator(highlightedLines)).toHaveCount(0);
+    await page.mouse.move(last.x + last.width, last.y + last.height / 2, { steps: 4 });
+    await expect(modified.locator(highlightedLines)).toHaveCount(3);
+    await page.mouse.move(middle.x + middle.width, middle.y + middle.height / 2, { steps: 4 });
+    await expect(modified.locator(highlightedLines)).toHaveCount(2);
+    await expect(panel.getByText('a.ts:2', { exact: true })).toBeVisible();
+    await page.mouse.move(last.x + last.width, last.y + last.height / 2, { steps: 4 });
+    await page.mouse.up();
+    await expect(input).toBeFocused();
+    await expect(panel.getByText('a.ts:1–3', { exact: true })).toBeVisible();
+    await expect(panel.getByText('After', { exact: true })).toHaveCount(0);
+    await expect(modified.locator(highlightedLines)).toHaveCount(3);
+    await expect(original.locator(highlightedLines)).toHaveCount(0);
+    await input.fill('What changed on these lines?');
+    await panel.getByRole('button', { name: 'Ask Claude' }).click();
+    await expect(panel.getByText('These constants changed.')).toBeVisible();
+    expect(
+      await app.evaluate(() => (globalThis as { lineQuestion?: unknown }).lineQuestion),
+    ).toEqual({
+      pullRequestId: 1,
+      headSha: 'abcdef1',
+      mergeBase: 'abcdef0',
+      path: 'a.ts',
+      previousPath: null,
+      side: 'modified',
+      first: 1,
+      last: 3,
+      question: 'What changed on these lines?',
+      history: [],
+    });
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(modified.locator(highlightedLines)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open review agent' }).click();
+    await expect(modified.locator(highlightedLines)).toHaveCount(3);
+    await panel.getByRole('button', { name: 'Leave a line comment' }).click();
+    await expect(panel).toBeHidden();
+    await expect(page.getByRole('textbox', { name: 'Comment on new lines 1–3' })).toBeFocused();
   } finally {
     await app.close();
   }
@@ -2618,7 +2815,7 @@ test('groups tests and generated files until it is turned off in Settings', asyn
     });
     await page.getByRole('switch', { name: /^Group tests and generated files/ }).click();
     await page.evaluate(() => {
-      location.hash = '/review/1';
+      location.hash = '/review/1?tab=changes';
     });
     await expect(files.getByRole('button', { name: /pnpm-lock.yaml/ })).toBeVisible();
     await expect(group).toBeHidden();
@@ -2711,7 +2908,7 @@ test('closes a pull request from the Finish Review menu, after asking', async ()
   }
 });
 
-test('shows the pull request details, with its description', async () => {
+test('shows the Summary and switches to and from the diff without losing the selected file', async () => {
   const app = await launch();
   try {
     const page = await app.firstWindow();
@@ -2721,27 +2918,141 @@ test('shows the pull request details, with its description', async () => {
       'pullRequestFiles.list': {
         headSha: 'abcdef1',
         mergeBase: 'abcdef0',
-        files: [changedFile('a.ts')],
+        files: [changedFile('a.ts'), changedFile('b.ts')],
       },
       'pullRequestFiles.getDiff': changedLine,
+      'pullRequestFiles.listCommits': [
+        { sha: 'abcdef1', subject: 'Add a login page', authorLogin: 'octo' },
+      ],
       'pullRequestFiles.getDescription':
-        '## Summary\n\nAdds a **login** page.\n\n<b>raw</b>\n\n[bad](javascript:alert(1))',
+        '## Summary\n\nAdds a **login** page.\n\n## What changed\n\n- Validates the form before sending it.\n- Keeps the saved session when the app reopens.\n\n## Tested\n\nVerified sign-in and sign-out.\n\n<b>raw</b>\n\n[bad](javascript:alert(1))',
     });
-    await openReview(app, page);
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('reviewQuestions.ask');
+      ipcMain.handle('reviewQuestions.ask', (_event, input: unknown) => {
+        Object.assign(globalThis, { generalQuestion: input });
+        return 'This pull request adds login.';
+      });
+    });
+    await openReview(app, page, 'summary');
 
-    await page.getByRole('button', { name: 'Details' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog.getByRole('heading', { name: 'Add login' })).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: 'Summary' })).toBeVisible();
-    await expect(dialog.locator('strong', { hasText: 'login' })).toBeVisible();
-    await expect(dialog.locator('b')).toHaveCount(0);
-    await expect(dialog.getByRole('link', { name: 'bad' })).not.toHaveAttribute(
+    const summaryTab = page.getByRole('tab', { name: 'Summary' });
+    const changesTab = page.getByRole('tab', { name: /^Changes/ });
+    const summary = page.getByRole('tabpanel', { name: 'Summary' });
+    await expect(summaryTab).toHaveAttribute('aria-selected', 'true');
+    const sidebarTop = (await page.locator('#main-sidebar').boundingBox())!.y;
+    const summaryTop = (await summary.boundingBox())!.y;
+    const tabsBox = (await page
+      .getByRole('tablist', { name: 'Pull request', exact: true })
+      .boundingBox())!;
+    expect(Math.abs(sidebarTop - summaryTop)).toBeLessThan(1);
+    expect(tabsBox.y).toBeGreaterThanOrEqual(8);
+    expect(summaryTop - tabsBox.y - tabsBox.height).toBeGreaterThanOrEqual(8);
+
+    for (const width of [1440, 1024]) {
+      await app.evaluate(
+        ({ BrowserWindow }, nextWidth) => BrowserWindow.getAllWindows()[0]!.setSize(nextWidth, 960),
+        width,
+      );
+      const start = (await page
+        .getByRole('button', { name: 'Start tour', exact: true })
+        .boundingBox())!;
+      const finish = (await page
+        .getByRole('button', { name: 'Finish Review', exact: true })
+        .boundingBox())!;
+      const tabs = (await page
+        .getByRole('tablist', { name: 'Pull request', exact: true })
+        .boundingBox())!;
+      expect(Math.abs(start.y - finish.y)).toBeLessThan(1);
+      expect(start.x).toBeGreaterThan(tabs.x + tabs.width);
+      await expect(page.locator('[data-tab-indicator]').first()).toHaveCSS('height', '32px');
+      expect(
+        Math.abs(
+          (await summary.boundingBox())!.y - (await page.locator('#main-sidebar').boundingBox())!.y,
+        ),
+      ).toBeLessThan(1);
+      await page.screenshot({ path: test.info().outputPath(`review-header-${width}.png`) });
+    }
+    await page.getByRole('button', { name: 'Open review agent' }).click();
+    const agentPopup = page.getByRole('dialog', { name: 'Review agent' });
+    const generalInput = agentPopup.getByRole('textbox', {
+      name: 'Ask Claude about this pull request',
+    });
+    await expect(generalInput).toBeFocused();
+    await generalInput.fill('What does this pull request do?');
+    await agentPopup.getByRole('button', { name: 'Ask Claude', exact: true }).click();
+    await expect(agentPopup.getByText('This pull request adds login.')).toBeVisible();
+    expect(
+      await app.evaluate(() => (globalThis as { generalQuestion?: unknown }).generalQuestion),
+    ).toMatchObject({
+      pullRequestId: 1,
+      headSha: 'abcdef1',
+      mergeBase: 'abcdef0',
+      question: 'What does this pull request do?',
+    });
+    await agentPopup.getByRole('button', { name: 'Minimize agent popup' }).click();
+
+    await expect(summary.getByRole('heading', { name: 'Add login' })).toBeVisible();
+    await expect(summary.getByText('Repository #7')).toBeVisible();
+    await expect(summary.getByText('feature', { exact: true })).toBeVisible();
+    await expect(summary.getByRole('heading', { name: 'Summary' })).toBeVisible();
+    await expect(summary.locator('strong', { hasText: 'login' })).toBeVisible();
+    await expect(summary.locator('b')).toHaveCount(0);
+    await expect(summary.getByRole('link', { name: 'bad' })).not.toHaveAttribute(
       'href',
       /javascript/,
     );
-    await expect(dialog.getByRole('button', { name: 'View on GitHub' })).toBeVisible();
-    await dialog.getByRole('button', { name: 'Close' }).click();
-    await expect(dialog).toBeHidden();
+    await expect(summary.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/octo/app/pull/7',
+    );
+    await summary.getByText('1 commit', { exact: true }).click();
+    await expect(summary.getByText('Add a login page')).toBeVisible();
+    await page.screenshot({ path: test.info().outputPath('review-summary.png') });
+
+    await expect(changesTab).toHaveText('Changes+2-2');
+    await changesTab.click();
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-tab-indicator]')
+          .first()
+          .evaluate((element) =>
+            element
+              .getAnimations()
+              .some(
+                (animation) =>
+                  animation instanceof CSSTransition &&
+                  animation.transitionProperty === 'translate',
+              ),
+          ),
+      )
+      .toBe(true);
+
+    await expect(changesTab).toHaveAttribute('aria-selected', 'true');
+    await expect(summary).toBeHidden();
+    const filename = page.locator('#review-file-title');
+    await expect(filename).toHaveText('a.ts');
+    await page.getByRole('button', { name: 'Open review agent' }).click();
+    await expect(
+      agentPopup.getByRole('textbox', { name: 'Ask Claude about this file' }),
+    ).toBeFocused();
+    await expect(agentPopup.getByText('a.ts', { exact: true })).toBeVisible();
+    await agentPopup.getByRole('button', { name: 'Minimize agent popup' }).click();
+
+    await page.locator('#review-files').getByRole('button', { name: /b.ts/ }).click();
+    await expect(filename).toHaveText('b.ts');
+
+    await summaryTab.click();
+    await expect(summary).toBeVisible();
+    await expect(filename).toBeHidden();
+    await page.keyboard.press('Control+a');
+    await changesTab.click();
+    await expect(filename).toHaveText('b.ts');
+    await expect(page.getByRole('button', { name: 'Approve file', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
   } finally {
     await app.close();
   }
@@ -2757,7 +3068,9 @@ test('opens a re-review on the changes since the last review', async () => {
     await openReview(app, page);
     const files = page.locator('#review-files');
 
+    await page.getByRole('tab', { name: 'Summary' }).click();
     await expect(page.getByText('Round 2')).toBeVisible();
+    await page.getByRole('tab', { name: /^Changes/ }).click();
     await expect(files.getByRole('combobox', { name: 'Commit' })).toHaveText(/Since last review/);
     await expect(files.getByRole('button', { name: /b.ts/ })).toBeVisible();
     await expect(files.getByRole('button', { name: /a.ts/ })).toBeHidden();
@@ -2948,7 +3261,9 @@ test('reopens a re-review on the changes the reviewer chose', async () => {
     await openReview(app, page);
     const files = page.locator('#review-files');
 
+    await page.getByRole('tab', { name: 'Summary' }).click();
     await expect(page.getByText('Round 2')).toBeVisible();
+    await page.getByRole('tab', { name: /^Changes/ }).click();
     await expect(files.getByRole('combobox', { name: 'Commit' })).toHaveText(/All changes/);
     await expect(files.getByRole('button', { name: /a.ts/ })).toBeVisible();
   } finally {
@@ -3139,51 +3454,6 @@ test('folds unchanged lines and reveals a search match inside them', async () =>
     await expect(page.locator('.modified-in-monaco-diff-editor')).toContainText(
       'const line90 = 0;',
     );
-  } finally {
-    await app.close();
-  }
-});
-
-test('the companion celebrates when an agent finishes, then goes back to idle', async () => {
-  const app = await launch();
-  try {
-    const page = await app.firstWindow();
-    await dismissGitHubPrompt(page);
-    await app.evaluate(({ ipcMain }) => {
-      const task = {
-        id: 1,
-        pullRequestId: 1,
-        status: 'running',
-        attempts: 1,
-        error: null,
-        queue: null,
-        report: null,
-        costUsd: null,
-        question: null,
-        push: null,
-        ci: null,
-        createdAt: '2026-10-31T12:00:00Z',
-        startedAt: null,
-        finishedAt: null,
-      };
-      Object.assign(globalThis, { finishAgent: () => (task.status = 'completed') });
-      ipcMain.removeHandler('agentTasks.list');
-      ipcMain.handle('agentTasks.list', () => [task]);
-    });
-    await page.reload();
-
-    const companion = page.getByRole('region', { name: 'Your companion' });
-    const sprite = companion.getByRole('img', { name: 'Shadow' });
-    await expect(sprite).toHaveAttribute('data-animation', 'idle');
-    await expect(companion).toContainText('Level 1');
-
-    await app.evaluate(() => (globalThis as unknown as { finishAgent: () => void }).finishAgent());
-    await expect(sprite).toHaveAttribute('data-animation', 'victory');
-    await expect(sprite).toHaveAttribute('data-animation', 'idle', { timeout: 15_000 });
-
-    // The sidebar hides it, as Zen Mode does.
-    await page.getByRole('button', { name: 'Collapse navigation' }).click();
-    await expect(companion).toHaveCount(0);
   } finally {
     await app.close();
   }
@@ -3721,7 +3991,7 @@ test("shows the agent's unpushed changes and warns before merging without them",
       .toEqual([{ taskId: 5 }]);
 
     await page.evaluate(() => {
-      location.hash = '/review/1';
+      location.hash = '/review/1?tab=changes';
     });
     await finishReviewWith(page, /^Merge Pull Request/);
     await expect(agent).toBeHidden();
@@ -3765,4 +4035,243 @@ test('closing the window hides it, and PReview stays open until it quits', async
   await expect.poll(windowState).toEqual({ count: 1, visible: true });
 
   await app.close();
+});
+
+for (const tourProvider of ['claude', 'codex'] as const) {
+  test(`starts an integrated AI tour with ${tourProvider}, navigates stops and answers questions`, async () => {
+    const app = await launch();
+    try {
+      const page = await app.firstWindow();
+      await page.setViewportSize({ width: 1500, height: 1000 });
+      await dismissGitHubPrompt(page);
+      await mockIpc(app, {
+        'pullRequests.list': pullRequestsState('Guided review'),
+        'pullRequestFiles.list': {
+          headSha: 'abcdef1',
+          mergeBase: 'abcdef0',
+          files: [
+            'other.ts',
+            'b.test.ts',
+            'a.ts',
+            'tests/unvisited.test.ts',
+            'client.generated.ts',
+          ].map(changedFile),
+        },
+        'pullRequestFiles.getDiff': changedLine,
+      });
+      await mockSavedTours(app, tourProvider);
+      await openReview(app, page);
+      await page.getByRole('button', { name: 'Start tour', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'How deep should we go?' })).toBeVisible();
+      await expect(
+        page.getByText(
+          'Every level covers the same files and stops. Choose how simple or technical the explanations should be.',
+        ),
+      ).toBeVisible();
+      await expect(page.getByRole('radio', { name: 'Normal', exact: true })).toBeChecked();
+      await page.getByRole('radio', { name: 'Deep', exact: true }).check();
+      await expect(page.getByRole('radio', { name: 'Claude', exact: true })).toBeChecked();
+      await page
+        .getByRole('radio', { name: tourProvider === 'codex' ? 'Codex' : 'Claude', exact: true })
+        .check();
+      await page.screenshot({ path: test.info().outputPath('tour-depth.png') });
+      await page.getByRole('button', { name: 'Continue', exact: true }).click();
+      await expect(
+        page.getByRole('heading', {
+          name: `${tourProvider === 'codex' ? 'Codex' : 'Claude'} is planning your tour`,
+        }),
+      ).toBeVisible();
+      const guide = page.getByRole('region', { name: 'AI guided tour' });
+      await expect(guide.getByRole('heading', { name: 'First change' })).toBeVisible();
+      const tree = page.locator('#review-files');
+      const divider = page.getByRole('separator', { name: 'Resize file tree' });
+      await expect(divider).toBeVisible();
+      const initialWidth = Number(await divider.getAttribute('aria-valuenow'));
+      await divider.focus();
+      await divider.press('ArrowRight');
+      await expect(divider).toHaveAttribute('aria-valuenow', String(initialWidth + 20));
+      // The panel slides to its new width, and the divider moves with it.
+      await expect.poll(async () => (await tree.boundingBox())?.width).toBe(initialWidth + 20);
+      const dividerBox = await divider.boundingBox();
+      if (!dividerBox) throw new Error('Missing file-tree divider');
+      await page.mouse.move(
+        dividerBox.x + dividerBox.width / 2,
+        dividerBox.y + dividerBox.height / 2,
+      );
+      await page.mouse.down();
+      await page.mouse.move(
+        dividerBox.x + dividerBox.width / 2 + 60,
+        dividerBox.y + dividerBox.height / 2,
+        { steps: 5 },
+      );
+      await page.mouse.up();
+      await expect(divider).toHaveAttribute('aria-valuenow', String(initialWidth + 80));
+      await expect
+        .poll(async () => Math.round((await tree.boundingBox())?.width ?? 0))
+        .toBe(initialWidth + 80);
+      await page.getByRole('button', { name: 'Collapse changed files', exact: true }).click();
+      await expect(divider).toHaveCount(0);
+      await page.getByRole('button', { name: 'Expand changed files', exact: true }).click();
+      await expect(divider).toHaveAttribute('aria-valuenow', String(initialWidth + 80));
+      await divider.dblclick();
+      await expect(divider).toHaveAttribute('aria-valuenow', '300');
+      await expect.poll(async () => Math.round((await tree.boundingBox())?.width ?? 0)).toBe(300);
+      const layout = page.getByRole('radiogroup', { name: 'Tour layout' });
+      await expect(layout.getByRole('radio', { name: 'Split', exact: true })).toBeChecked();
+      await expect(page.getByRole('radio', { name: 'Unified', exact: true })).toBeChecked();
+      const editor = page.locator('[data-review-diff]');
+      await expect
+        .poll(async () => {
+          const explanation = await guide.boundingBox();
+          const code = await editor.boundingBox();
+          return !!explanation && !!code && explanation.x + explanation.width <= code.x + 1;
+        })
+        .toBe(true);
+      await page.screenshot({ path: test.info().outputPath('tour-split.png') });
+      await layout.getByRole('radio', { name: 'Stacked', exact: true }).click();
+      await expect
+        .poll(async () => {
+          const explanation = await guide.boundingBox();
+          const code = await editor.boundingBox();
+          return !!explanation && !!code && explanation.y + explanation.height <= code.y + 1;
+        })
+        .toBe(true);
+
+      await expect(tree.getByRole('heading', { name: 'In the tour' })).toBeVisible();
+      await expect(tree.getByRole('heading', { name: 'Other changed files' })).toBeVisible();
+      const supportGroup = tree.getByRole('button', { name: /Tests, stories & generated/ });
+      await expect(supportGroup).toHaveAttribute('aria-expanded', 'false');
+      await expect(tree.locator('ul > li > button[title]')).toHaveCount(3);
+      expect(
+        await tree
+          .locator('ul > li > button[title]')
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title'))),
+      ).toEqual(['a.ts', 'b.test.ts', 'other.ts']);
+      await supportGroup.click();
+      expect(
+        await tree
+          .locator('ul > li > button[title]')
+          .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title'))),
+      ).toEqual([
+        'a.ts',
+        'b.test.ts',
+        'other.ts',
+        'tests/unvisited.test.ts',
+        'client.generated.ts',
+      ]);
+      await tree.locator('button[title="other.ts"]').click();
+      await expect(guide.getByRole('button', { name: 'Return to stop' })).toBeVisible();
+      await tree.locator('button[title="b.test.ts"]').click();
+      await expect(guide.getByRole('heading', { name: 'Second change' })).toBeVisible();
+      await tree.locator('button[title="a.ts"]').click();
+
+      await expect(page.getByRole('heading', { name: 'a.ts', exact: true })).toBeVisible();
+      await expect(guide.getByRole('button', { name: 'Back', exact: true })).toBeDisabled();
+      await guide.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(guide.getByRole('heading', { name: 'Second change' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'b.test.ts', exact: true })).toBeVisible();
+      await page.keyboard.press('d');
+      await expect(guide.getByText('Explain this more deeply.', { exact: true })).toBeVisible();
+      await page.keyboard.press('t');
+      await expect(
+        guide.getByText('Explain the technical details and tradeoffs.', { exact: true }),
+      ).toBeVisible();
+      await page.keyboard.press('a');
+      const question = guide.getByRole('textbox', { name: 'Ask about this stop' });
+      await expect(question).toBeFocused();
+      await question.pressSequentially('data');
+      await expect(question).toHaveValue('data');
+      await expect(guide.getByText('Explain this more deeply.', { exact: true })).toHaveCount(1);
+      await expect(
+        guide.getByText('Explain the technical details and tradeoffs.', { exact: true }),
+      ).toHaveCount(1);
+      await question.fill('Why this value?');
+      await question.press('Enter');
+      await expect(guide.getByText('Why this value?', { exact: true })).toBeVisible();
+      await page.screenshot({ path: test.info().outputPath('tour-experiment.png') });
+      await guide.getByRole('button', { name: 'Back', exact: true }).click();
+      await expect(guide.getByRole('heading', { name: 'First change' })).toBeVisible();
+      await guide.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(guide.getByText('Why this value?', { exact: true })).toBeVisible();
+      await question.focus();
+      await page.keyboard.press('Escape');
+      await expect(guide).toBeVisible();
+      await page.getByRole('button', { name: 'Finish Review', exact: true }).click();
+      await expect(page.getByRole('menu')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('menu')).toBeHidden();
+      await expect(guide).toBeVisible();
+      await page.getByRole('button', { name: 'Exit tour', exact: true }).focus();
+      await page.keyboard.press('Escape');
+      await expect(guide).toHaveCount(0);
+      await expect(layout).toHaveCount(0);
+      // The review keeps its own diff layout.
+      await expect(page.getByRole('radio', { name: 'Split', exact: true })).toBeChecked();
+      await expect(tree.getByRole('heading', { name: 'In the tour' })).toHaveCount(0);
+      await expect(tree.getByRole('heading', { name: 'Other changed files' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Start tour', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'b.test.ts', exact: true })).toBeVisible();
+      await page.reload();
+      await page.getByRole('button', { name: 'Start tour', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Resume tour', exact: true })).toBeVisible();
+      await expect(
+        page.getByRole('radio', {
+          name: tourProvider === 'codex' ? 'Codex' : 'Claude',
+          exact: true,
+        }),
+      ).toBeChecked();
+      await expect(page.getByRole('radio', { name: 'Deep', exact: true })).toBeChecked();
+      await page.getByRole('button', { name: 'Resume tour', exact: true }).click();
+      await expect(guide.getByRole('heading', { name: 'Second change' })).toBeVisible();
+      await expect(guide.getByText('Why this value?', { exact: true })).toBeVisible();
+      await guide.getByRole('button', { name: 'Finish tour', exact: true }).click();
+      await expect(guide).toHaveCount(0);
+      await page.getByRole('button', { name: 'Start tour', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Reopen tour', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Generate new tour', exact: true }).click();
+      await expect(guide.getByRole('heading', { name: 'First change' })).toBeVisible();
+      await expect(guide.getByText('Why this value?', { exact: true })).toHaveCount(0);
+    } finally {
+      await app.close();
+    }
+  });
+}
+
+test('returns to the review after tour planning fails', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'tours.list': [],
+      'pullRequests.list': pullRequestsState('Tour failure'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [changedFile('a.ts')],
+      },
+      'pullRequestFiles.getDiff': changedLine,
+    });
+    await app.evaluate(({ ipcMain }) => {
+      ipcMain.removeHandler('tours.start');
+      ipcMain.handle('tours.start', () => {
+        throw new Error('Claude is not signed in.');
+      });
+    });
+    await openReview(app, page, 'summary');
+    await page.getByRole('button', { name: 'Start tour', exact: true }).click();
+    await expect(page.getByRole('tab', { name: /^Changes/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(page.getByRole('heading', { name: 'How deep should we go?' })).toBeVisible();
+    await page.getByRole('button', { name: 'Continue', exact: true }).click();
+    await expect(
+      page.getByRole('region', { name: 'Preparing AI tour' }).getByRole('alert'),
+    ).toContainText('Claude is not signed in.');
+    await page.getByRole('button', { name: 'Return to review', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'a.ts', exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+  }
 });

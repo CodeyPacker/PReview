@@ -25,6 +25,9 @@ export function getSettings(db: DatabaseSync): Settings {
     } catch {
       continue;
     }
+    if (key === 'reviewKeys' && stored && typeof stored === 'object' && 'sidebar' in stored) {
+      delete stored.sidebar;
+    }
     const parsed = shape[key as keyof Settings].safeParse(stored);
     if (parsed.success) settings[key] = parsed.data;
   }

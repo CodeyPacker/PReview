@@ -1,12 +1,23 @@
+import type { ReactNode } from 'react';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import type { PullRequest } from '../../shared/contracts/pull-requests.ts';
 import { Button } from '../components/Button/Button.tsx';
-import { Avatar } from '../components/Avatar/Avatar.tsx';
+import { DiffStat } from '../components/DiffStat/DiffStat.tsx';
+import { Markdown } from '../components/Markdown/Markdown.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { StatusPill } from '../components/StatusPill/StatusPill.tsx';
+import {
+  usePullRequestCommits,
+  usePullRequestDescription,
+  usePullRequestFiles,
+} from '../hooks/usePullRequestFiles.ts';
+import { cx } from '../lib/cx.ts';
 import { AgentActivity } from './AgentActivity.tsx';
 import styles from './PullRequestSummary.module.css';
 import { relativeTime } from './relativeTime.ts';
+
+// The files with the most changed lines, and the newest commits. The review has the rest.
+const MAX_ROWS = 8;
 
 export interface PullRequestSummaryProps {
   className?: string;
@@ -15,6 +26,8 @@ export interface PullRequestSummaryProps {
   // The pull request's latest agent task, if it has one.
   agentTask: AgentTask | undefined;
   onOpenReview: () => void;
+  // Set only when you can close it from here, which is when you wrote it.
+  onClose: (() => void) | undefined;
 }
 
 export function PullRequestSummary({
@@ -23,11 +36,12 @@ export function PullRequestSummary({
   repositoryName,
   agentTask,
   onOpenReview,
+  onClose,
 }: PullRequestSummaryProps) {
   if (!pullRequest) {
     return (
-      <Panel className={className} title="Summary">
-        <p className={styles.empty}>Select a pull request to see its details.</p>
+      <Panel className={className} padding="lg" aria-label="Summary">
+        <p className={styles.muted}>Select a pull request to see its details.</p>
       </Panel>
     );
   }
@@ -35,30 +49,203 @@ export function PullRequestSummary({
   const { author } = pullRequest;
   return (
     <Panel
-      className={className}
-      title={`${repositoryName ?? 'Repository'} #${pullRequest.number}`}
-      action={<StatusPill status={pullRequest.draft ? 'draft' : 'open'} />}
+      className={cx(styles.panel, className)}
+      padding="lg"
+      aria-labelledby="inbox-pull-request-title"
     >
-      <h3 className="title-2">{pullRequest.title}</h3>
-      <div className={styles.author}>
-        <Avatar name={author?.login ?? 'Unknown author'} src={author?.avatarUrl} size="sm" />
-        <span className={styles.detail}>
-          Opened {relativeTime(pullRequest.createdAt)} by {author?.login ?? 'an unknown author'}
-          {author?.bot && ' (automated)'}
-        </span>
+      <header className={styles.header}>
+        <div className={styles.heading}>
+          <span className={styles.context}>
+            {repositoryName ?? 'Repository'} #{pullRequest.number}
+            {pullRequest.draft && <StatusPill size="sm" status="draft" />}
+          </span>
+          <h2 id="inbox-pull-request-title" className={styles.title}>
+            {pullRequest.title}
+          </h2>
+          <div className={styles.context}>
+            <span>
+              {author?.login ?? 'An unknown author'}
+              {author?.bot && ' (automated)'} opened {relativeTime(pullRequest.createdAt)}
+            </span>
+            <span>
+              <code className={styles.branch}>{pullRequest.headBranch}</code> →{' '}
+              <code className={styles.branch}>{pullRequest.baseBranch}</code>
+            </span>
+          </div>
+        </div>
+        <div className={styles.actions}>
+          <Button variant="primary" onClick={onOpenReview}>
+            Open Review
+          </Button>
+          {onClose && (
+            <Button variant="destructive" onClick={onClose}>
+              Close
+            </Button>
+          )}
+          <a className={styles.github} href={pullRequest.url} target="_blank" rel="noreferrer">
+            Open in GitHub
+          </a>
+        </div>
+      </header>
+      {/* The key starts each pull request scrolled to the top. */}
+      <div key={pullRequest.id} className={styles.scroll}>
+        <div className={styles.body}>
+          {agentTask && (
+            <AgentActivity key={agentTask.id} task={agentTask} className={styles.agent} />
+          )}
+          <Description pullRequest={pullRequest} />
+          <div className={styles.changes}>
+            <Files pullRequest={pullRequest} />
+            <Commits pullRequest={pullRequest} />
+          </div>
+        </div>
       </div>
-      <dl className={styles.facts}>
-        <dt>Branch</dt>
-        <dd className={styles.mono}>
-          {pullRequest.headBranch} → {pullRequest.baseBranch}
-        </dd>
-        <dt>Updated</dt>
-        <dd>{relativeTime(pullRequest.updatedAt)}</dd>
-      </dl>
-      <Button variant="primary" onClick={onOpenReview}>
-        Open review
-      </Button>
-      {agentTask && <AgentActivity key={agentTask.id} task={agentTask} />}
     </Panel>
+  );
+}
+
+function Description({ pullRequest }: { pullRequest: PullRequest }) {
+  const description = usePullRequestDescription(pullRequest.id, pullRequest.updatedAt, true);
+  return (
+    <section className={styles.description} aria-label="Description">
+      {description.data === undefined ? (
+        <Pending name="description" query={description} />
+      ) : description.data.trim() === '' ? (
+        <p className={styles.muted}>No description.</p>
+      ) : (
+        <Markdown>{description.data}</Markdown>
+      )}
+    </section>
+  );
+}
+
+function Files({ pullRequest }: { pullRequest: PullRequest }) {
+  const changes = usePullRequestFiles(pullRequest.id, pullRequest.headSha, pullRequest.baseBranch);
+  if (!changes.data) {
+    return (
+      <Section title="Files changed">
+        <Pending name="files" query={changes} />
+      </Section>
+    );
+  }
+
+  const { files } = changes.data;
+  const largest = [...files]
+    .sort((a, b) => b.additions + b.deletions - (a.additions + a.deletions))
+    .slice(0, MAX_ROWS);
+  const hidden = files.length - largest.length;
+  return (
+    <Section
+      title={`${files.length} ${files.length === 1 ? 'file' : 'files'} changed`}
+      accessory={
+        <DiffStat
+          additions={files.reduce((total, file) => total + file.additions, 0)}
+          deletions={files.reduce((total, file) => total + file.deletions, 0)}
+        />
+      }
+    >
+      {files.length > 0 && (
+        <ul className={styles.rows}>
+          {largest.map((file) => {
+            const nameStart = file.path.lastIndexOf('/') + 1;
+            return (
+              <li key={file.path}>
+                <span className={styles.path}>
+                  <span className={styles.folder}>{file.path.slice(0, nameStart)}</span>
+                  {file.path.slice(nameStart)}
+                </span>
+                <DiffStat additions={file.additions} deletions={file.deletions} />
+              </li>
+            );
+          })}
+          {hidden > 0 && (
+            <li className={styles.more}>
+              and {hidden} more {hidden === 1 ? 'file' : 'files'}
+            </li>
+          )}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+function Commits({ pullRequest }: { pullRequest: PullRequest }) {
+  const commits = usePullRequestCommits(pullRequest.id, pullRequest.headSha);
+  if (!commits.data) {
+    return (
+      <Section title="Commits">
+        <Pending name="commits" query={commits} />
+      </Section>
+    );
+  }
+
+  // GitHub lists the oldest first.
+  const newest = [...commits.data].reverse().slice(0, MAX_ROWS);
+  const hidden = commits.data.length - newest.length;
+  return (
+    <Section title={`${commits.data.length} ${commits.data.length === 1 ? 'commit' : 'commits'}`}>
+      {newest.length > 0 && (
+        <ul className={styles.rows}>
+          {newest.map((commit) => (
+            <li key={commit.sha}>
+              <span>{commit.subject}</span>
+              <code className={styles.sha}>{commit.sha.slice(0, 7)}</code>
+            </li>
+          ))}
+          {hidden > 0 && (
+            <li className={styles.more}>
+              and {hidden} earlier {hidden === 1 ? 'commit' : 'commits'}
+            </li>
+          )}
+        </ul>
+      )}
+    </Section>
+  );
+}
+
+interface SectionProps {
+  title: string;
+  accessory?: ReactNode;
+  children: ReactNode;
+}
+
+function Section({ title, accessory, children }: SectionProps) {
+  return (
+    <section className={styles.section}>
+      <div className={styles.sectionHeader}>
+        <h3 className="headline">{title}</h3>
+        {accessory}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+interface PendingProps {
+  name: string;
+  query: { isError: boolean; isFetching: boolean; refetch: () => unknown };
+}
+
+// Stands in for a part that hasn't loaded, and offers another try when it failed.
+function Pending({ name, query }: PendingProps) {
+  if (!query.isError) {
+    return (
+      <p className={styles.muted} role="status">
+        Loading {name}…
+      </p>
+    );
+  }
+  return (
+    <div className={styles.loadError}>
+      <p role="alert">Could not load the {name}.</p>
+      <Button
+        size="sm"
+        variant="plain"
+        loading={query.isFetching}
+        onClick={() => void query.refetch()}
+      >
+        Try Again
+      </Button>
+    </div>
   );
 }
