@@ -13,7 +13,6 @@ export const reviewActionLabels: Record<ReviewAction, string> = {
   next: 'Next file',
   previous: 'Previous file',
   zen: 'Toggle Zen mode',
-  sidebar: 'Toggle main sidebar',
 };
 
 // The keys after giving an action the letter of a key code like 'KeyB', or why it can't have it.

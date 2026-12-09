@@ -1,3 +1,10 @@
+.trigger {
+  width: var(--space-40);
+  height: var(--space-40);
+  border-radius: var(--radius-sm);
+  color: var(--ink-secondary);
+}
+
 .positioner {
   z-index: 10;
   outline: none;

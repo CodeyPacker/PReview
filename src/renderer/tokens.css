@@ -39,8 +39,8 @@
   --info: #1f5fd6; /* Info text: Ready for Re-review, comments, links in agent feed. */
   --info-fill: #3b82f6; /* Comment icons, info progress bars. */
   --info-soft: #e7effe; /* Ready for Re-review pill, label tags, info icon tile. */
-  --diff-add-bg: #e5f7ec; /* Added line background in Monaco. */
-  --diff-add-strong: #c3eed4; /* Added word highlight and added-line gutter. */
+  --diff-add-bg: #f3faf6; /* Added line background in Monaco. */
+  --diff-add-strong: #e3f2e9; /* Added word highlight and added-line gutter. */
   --diff-del-bg: #fdeaea; /* Removed line background in Monaco. */
   --diff-del-strong: #f8c9cb; /* Removed word highlight and removed-line gutter. */
   --syntax-keyword: #6f3fd1; /* Monaco: keywords (export, async, const, await). */
@@ -108,8 +108,8 @@
   --info: #86afff;
   --info-fill: #5b93f7;
   --info-soft: #15264a;
-  --diff-add-bg: #0f2a1c;
-  --diff-add-strong: #17432b;
+  --diff-add-bg: #1a2420;
+  --diff-add-strong: #22362b;
   --diff-del-bg: #331519;
   --diff-del-strong: #5a1f25;
   --syntax-keyword: #c4a7ff;
@@ -176,8 +176,8 @@
     --info: #86afff;
     --info-fill: #5b93f7;
     --info-soft: #15264a;
-    --diff-add-bg: #0f2a1c;
-    --diff-add-strong: #17432b;
+    --diff-add-bg: #1a2420;
+    --diff-add-strong: #22362b;
     --diff-del-bg: #331519;
     --diff-del-strong: #5a1f25;
     --syntax-keyword: #c4a7ff;

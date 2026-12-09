@@ -8,7 +8,7 @@ import { Count } from '../Count/Count.tsx';
 import styles from './Tabs.module.css';
 
 export interface TabsProps<V extends string = string> {
-  items: (Option<V> & { label: ReactNode })[];
+  items: (Option<V> & { label: ReactNode; accessory?: ReactNode })[];
   value?: V;
   // Defaults to the first tab.
   defaultValue?: V;
@@ -56,12 +56,13 @@ export function Tabs<V extends string = string>({
           >
             {item.icon}
             <span>{item.label}</span>
+            {item.accessory}
             {item.count !== undefined && (
               <Count value={item.count} tone={item.value === selected ? 'accent' : 'neutral'} />
             )}
           </BaseTabs.Tab>
         ))}
-        <BaseTabs.Indicator className={styles.indicator} />
+        <BaseTabs.Indicator data-tab-indicator className={styles.indicator} />
       </BaseTabs.List>
       {children}
     </BaseTabs.Root>

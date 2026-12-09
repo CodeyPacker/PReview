@@ -21,6 +21,9 @@ export function NotificationsButton() {
         render={
           <IconButton
             icon={<Bell />}
+            variant="plain"
+            tone="neutral"
+            className={styles.trigger}
             label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
             size="lg"
             dot={unread > 0}

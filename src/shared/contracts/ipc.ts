@@ -8,6 +8,7 @@ import {
 } from './tours.ts';
 import { clearPackageCacheResultSchema } from './settings.ts';
 import { z } from 'zod';
+import { askReviewQuestionSchema } from './review-questions.ts';
 import {
   agentChangeSchema,
   agentEventSchema,
@@ -94,6 +95,7 @@ export const ipcContract = {
   'tours.resume': { input: savedTourInputSchema, output: savedTourSchema },
   'tours.progress': { input: tourProgressInputSchema, output: z.null() },
   'tours.ask': { input: askSavedTourInputSchema, output: savedTourSchema },
+  'reviewQuestions.ask': { input: askReviewQuestionSchema, output: z.string() },
   'app.getInfo': { input: z.undefined(), output: appInfoSchema },
   'packageCache.clear': { input: z.undefined(), output: clearPackageCacheResultSchema },
   'settings.getAll': { input: z.undefined(), output: settingsSchema },

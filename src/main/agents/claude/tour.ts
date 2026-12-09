@@ -3,7 +3,7 @@ import type { Settings } from '../../../shared/contracts/settings.ts';
 import { claudeRuntime } from './runtime.ts';
 import { checkSignIn, loadSdk } from './sdk.ts';
 
-// Tours only receive supplied PR text. No file, shell, web or repository tools are exposed.
+// Tours and line questions only receive supplied PR text. No file, shell, web or repository tools are exposed.
 export async function runTourPrompt(
   prompt: string,
   schema: z.ZodType,
@@ -25,7 +25,8 @@ export async function runTourPrompt(
       ...(settings.agentModel === 'default' ? {} : { model: settings.agentModel }),
       tools: [],
       mcpServers: {},
-      canUseTool: () => Promise.resolve({ behavior: 'deny', message: 'Tours cannot use tools.' }),
+      canUseTool: () =>
+        Promise.resolve({ behavior: 'deny', message: 'Review explanations cannot use tools.' }),
       strictMcpConfig: true,
       persistSession: false,
       maxTurns: 3,
@@ -47,7 +48,7 @@ export async function runTourPrompt(
       }
       throw new Error(message.subtype === 'success' ? message.result : message.errors.join('\n'));
     }
-    throw new Error('Claude ended without a tour. Try again.');
+    throw new Error('Claude ended without a response. Try again.');
   } finally {
     clearTimeout(timer);
     query.close();

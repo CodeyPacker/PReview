@@ -7,6 +7,7 @@ function invoke<C extends IpcChannel>(channel: C, input: IpcInput<C>): Promise<I
 }
 
 const api: PreviewApi = {
+  reviewQuestions: { ask: (input) => invoke('reviewQuestions.ask', input) },
   tours: {
     start: (input) => invoke('tours.start', input),
     list: (input) => invoke('tours.list', input),

@@ -1,3 +1,4 @@
+import { askReviewQuestion } from '../services/pull-requests/review-question.ts';
 import { SavedTours } from '../services/pull-requests/saved-tours.ts';
 import { TourStore } from '../services/pull-requests/tour-store.ts';
 import { runCodexTourPrompt } from '../agents/codex/tour.ts';
@@ -127,6 +128,13 @@ export function registerIpcHandlers(
   handle('tours.progress', (input) => tours.store.progress(input));
   handle('tours.start', (input) => tours.start(input));
   handle('tours.ask', (input) => tours.ask(input));
+  handle('reviewQuestions.ask', (input) =>
+    askReviewQuestion(
+      pullRequestFiles,
+      (prompt, schema) => runTourPrompt(prompt, schema, getSettings(db), app.getPath('userData')),
+      input,
+    ),
+  );
 
   handle('app.getInfo', () => ({
     name: app.getName(),

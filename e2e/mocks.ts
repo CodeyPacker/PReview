@@ -27,6 +27,8 @@ export function pullRequestsState(title: string) {
         baseBranch: 'main',
         createdAt: '2026-10-31T12:00:00Z',
         updatedAt: '2026-10-31T12:00:00Z',
+        opened: true,
+        reviewState: 'in-progress',
       },
     ],
     errors: [],
@@ -76,11 +78,15 @@ export async function mockFileReviewMarks(app: ElectronApplication): Promise<voi
 }
 
 // Opens the review of the mocked pull request.
-export async function openReview(app: ElectronApplication, page: Page): Promise<void> {
+export async function openReview(
+  app: ElectronApplication,
+  page: Page,
+  tab: 'summary' | 'changes' = 'changes',
+): Promise<void> {
   await mockFileReviewMarks(app);
-  await page.evaluate(() => {
-    location.hash = '/review/1';
-  });
+  await page.evaluate((reviewTab) => {
+    location.hash = reviewTab === 'summary' ? '/review/1?tab=summary' : '/review/1';
+  }, tab);
   // The sidebar read the pull requests before they were mocked.
   await page.reload();
 }

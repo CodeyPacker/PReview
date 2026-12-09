@@ -4,6 +4,7 @@ import { matchesReviewLeader } from '../lib/reviewShortcuts.ts';
 
 export function isTypingOrInOverlay(target: EventTarget | null): boolean {
   if (target instanceof Element) {
+    if (target.closest('[data-review-agent-popup]')) return true;
     const editable = target.closest(
       'input, textarea, select, [role="textbox"], [contenteditable]:not([contenteditable="false"])',
     );
@@ -16,7 +17,7 @@ export function isTypingOrInOverlay(target: EventTarget | null): boolean {
   }
   return [
     ...document.querySelectorAll(
-      '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+      '[role="dialog"]:not([data-review-agent-popup]), [role="alertdialog"], [role="menu"], [role="listbox"]',
     ),
   ].some(
     (element) =>
@@ -35,6 +36,7 @@ export function useReviewShortcuts(
   },
   // What Escape does, if anything. Fields and open dialogs keep their own use of the key.
   onEscape?: () => void,
+  enabled = true,
 ) {
   const performAction = useEffectEvent((action: ReviewAction) => actions[action]());
   const startScroll = useEffectEvent((direction: -1 | 1) => scroll.start(direction));
@@ -48,6 +50,7 @@ export function useReviewShortcuts(
   });
 
   useEffect(() => {
+    if (!enabled) return;
     let scrollingKey: string | undefined;
     const cancel = () => {
       scrollingKey = undefined;
@@ -116,5 +119,5 @@ export function useReviewShortcuts(
       document.removeEventListener('pointerdown', cancel, true);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [leader, keys]);
+  }, [leader, keys, enabled]);
 }

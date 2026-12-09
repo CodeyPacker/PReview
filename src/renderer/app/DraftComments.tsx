@@ -1,5 +1,5 @@
 import { CircleAlert, History, Pencil, Trash2 } from 'lucide-react';
-import type { KeyboardEvent } from 'react';
+import { useEffect, useRef, type KeyboardEvent } from 'react';
 import type { DiffSide, ReviewDraft } from '../../shared/contracts/review-drafts.ts';
 import {
   findingCategoryLabels,
@@ -70,6 +70,12 @@ export function DraftComposer({
   saving,
   failed,
 }: DraftComposerProps) {
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    // The editor inserts and measures the comment zone after the form mounts.
+    const frame = requestAnimationFrame(() => field.current?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const canSave = !saving && composer.body.trim() !== '';
   // The zone stops key events from bubbling to Monaco, so these listen while capturing.
   const onKeyDown = (event: KeyboardEvent) => {
@@ -93,7 +99,7 @@ export function DraftComposer({
       <TextField
         multiline
         rows={3}
-        autoFocus
+        ref={field}
         aria-label={`Comment on ${linesName(composer.side, composer.startLine, composer.line)}`}
         placeholder="Leave a comment"
         value={composer.body}

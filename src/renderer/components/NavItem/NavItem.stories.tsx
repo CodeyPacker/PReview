@@ -28,7 +28,7 @@ const meta = {
   decorators: [
     (Story) => (
       <MemoryRouter>
-        <nav aria-label="Main" style={{ display: 'grid', gap: 4, width: 220 }}>
+        <nav aria-label="Main" style={{ display: 'grid', gap: 4, width: 40 }}>
           <Story />
         </nav>
       </MemoryRouter>

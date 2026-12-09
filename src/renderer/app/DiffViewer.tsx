@@ -78,6 +78,8 @@ export interface DiffViewerProps {
   // Where a newly shown file starts, in pixels from the top.
   initialScrollTop?: number;
   onScrollChange?: (scrollTop: number) => void;
+  onSelectLines?: (side: DiffSide, first: number, last: number, canComment: boolean) => void;
+  agentRange?: { side: DiffSide; first: number; last: number };
   searchQuery?: string;
   searchMatch?: FileSearchMatch;
   tourRange?: { start: number; end: number; side: 'original' | 'modified'; visit: number };
@@ -132,6 +134,8 @@ export function DiffViewer({
   onLineNumberOffsetChange,
   initialScrollTop = 0,
   onScrollChange,
+  onSelectLines,
+  agentRange,
   searchQuery = '',
   searchMatch,
   tourRange,
@@ -146,6 +150,7 @@ export function DiffViewer({
   const models = useRef<Models>(null);
   const scroller = useRef<ReturnType<typeof createFileScroller> | null>(null);
   const [modelVersion, setModelVersion] = useState(0);
+  const [previewingAgentRange, setPreviewingAgentRange] = useState(false);
   const [lineChanges, setLineChanges] = useState<readonly LineChange[]>([]);
 
   const unified = mode === 'unified';
@@ -174,6 +179,11 @@ export function DiffViewer({
   const startScrollTop = useEffectEvent(() => initialScrollTop);
   const reportScroll = useEffectEvent((top: number) => onScrollChange?.(top));
   const isCommentable = useEffectEvent(canComment);
+  const hasLineAction = useEffectEvent(() => onSelectLines !== undefined);
+  const reportSelection = useEffectEvent((side: DiffSide, selection: monaco.Selection) => {
+    const { first, last } = selectedLines(selection);
+    onSelectLines?.(side, first, last, canComment(side, first, last));
+  });
 
   useImperativeHandle(ref, () => ({
     startScroll: (direction) => scroller.current?.start(direction),
@@ -247,6 +257,7 @@ export function DiffViewer({
     const gutters = (['original', 'modified'] as const).map((side) => {
       const sideEditor =
         side === 'original' ? diffEditor.getOriginalEditor() : diffEditor.getModifiedEditor();
+      let selectionOrigin: 'code' | 'line-number' | undefined;
       const hover = sideEditor.createDecorationsCollection();
       const picked = sideEditor.createDecorationsCollection();
       const showPicked = (first: number, last: number) =>
@@ -260,6 +271,24 @@ export function DiffViewer({
             },
           },
         ]);
+      const clearSelectionPreview = () => {
+        if (!selectionOrigin) return;
+        selectionOrigin = undefined;
+        picked.clear();
+        setPreviewingAgentRange(false);
+      };
+      const finishSelection = () => {
+        const origin = selectionOrigin;
+        if (!origin) return;
+        const selection = sideEditor.getSelection();
+        clearSelectionPreview();
+        if (selection && (origin === 'line-number' || !selection.isEmpty())) {
+          reportSelection(side, selection);
+        }
+      };
+      // A drag can finish outside the editor or lose its mouseup when the window blurs.
+      window.addEventListener('mouseup', finishSelection);
+      window.addEventListener('blur', clearSelectionPreview);
       const lineAt = ({ type, position }: monaco.editor.IMouseTarget) => {
         // Comments sit in view zones, which report the line above them.
         const inZone =
@@ -284,7 +313,40 @@ export function DiffViewer({
           );
         }),
         sideEditor.onMouseLeave(() => hover.clear()),
+        sideEditor.onMouseUp(finishSelection),
+        sideEditor.onDidChangeModel(clearSelectionPreview),
+        sideEditor.onDidChangeCursorSelection(({ selection }) => {
+          if (!selectionOrigin) return;
+          const hasRange = selectionOrigin === 'line-number' || !selection.isEmpty();
+          setPreviewingAgentRange(hasRange);
+          if (hasRange) {
+            const { first, last } = selectedLines(selection);
+            showPicked(first, last);
+          } else {
+            picked.clear();
+          }
+        }),
+        {
+          dispose: () => {
+            window.removeEventListener('mouseup', finishSelection);
+            window.removeEventListener('blur', clearSelectionPreview);
+          },
+        },
+        sideEditor.onKeyDown((event) => {
+          if (!hasLineAction() || event.browserEvent.key !== 'Enter' || !event.altKey) return;
+          const selection = sideEditor.getSelection();
+          if (!selection) return;
+          event.preventDefault();
+          reportSelection(side, selection);
+        }),
         sideEditor.onMouseDown((event) => {
+          clearSelectionPreview();
+          if (event.event.leftButton && hasLineAction()) {
+            if (event.target.type === monaco.editor.MouseTargetType.CONTENT_TEXT)
+              selectionOrigin = 'code';
+            if (event.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS)
+              selectionOrigin = 'line-number';
+          }
           const line = lineAt(event.target);
           if (
             line === undefined ||
@@ -585,16 +647,16 @@ export function DiffViewer({
   }, []);
   const zoneTargets = useViewZones(zones, editorFor, modelVersion, styles.zone);
 
-  // The lines of the comment being written, or of the draft or thread under the pointer, are
-  // shaded.
+  // The agent selection takes precedence over the active or hovered comment range.
   const [hoveredKey, setHoveredKey] = useState<string>();
   const shaded =
     composer ??
     draftItems?.find((draft) => `draft-${draft.id}` === hoveredKey) ??
     threadItems.find((thread) => `thread-${thread.id}` === hoveredKey);
-  const shadedSide = shaded?.side;
-  const shadedFirst = shaded && (shaded.startLine ?? shaded.line);
-  const shadedLast = shaded?.line;
+  const committedRange = previewingAgentRange ? undefined : agentRange;
+  const shadedSide = committedRange?.side ?? shaded?.side;
+  const shadedFirst = committedRange?.first ?? (shaded && (shaded.startLine ?? shaded.line));
+  const shadedLast = committedRange?.last ?? shaded?.line;
   useEffect(() => {
     const diffEditor = editor.current;
     if (!diffEditor || !shadedSide || !shadedFirst || !shadedLast) return;

@@ -1,3 +1,4 @@
+import type { AskReviewQuestion } from './review-questions.ts';
 import type {
   StartTourInput,
   AskSavedTourInput,
@@ -74,6 +75,7 @@ import type { Settings, SettingsPatch } from './settings.ts';
 // The API the preload script exposes to the renderer as `window.preview`.
 // One function per IPC channel. Never expose ipcRenderer or Node APIs.
 export interface PreviewApi {
+  reviewQuestions: { ask(input: AskReviewQuestion): Promise<string> };
   tours: {
     start(input: StartTourInput): Promise<SavedTour>;
     list(input: StartTourInput): Promise<SavedTourSummary[]>;

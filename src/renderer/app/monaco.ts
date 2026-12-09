@@ -38,6 +38,7 @@ export function definePreviewTheme(name: string): void {
       { token: 'type', foreground: bare('--syntax-type') },
       { token: 'type.identifier', foreground: bare('--syntax-type') },
       { token: 'number', foreground: bare('--syntax-number') },
+      { token: 'function', foreground: bare('--syntax-function') },
       { token: 'comment', foreground: bare('--syntax-comment') },
     ],
     colors: {

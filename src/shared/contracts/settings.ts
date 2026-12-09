@@ -40,7 +40,6 @@ export const reviewKeysSchema = z
     next: reviewKeySchema,
     previous: reviewKeySchema,
     zen: reviewKeySchema,
-    sidebar: reviewKeySchema,
   })
   .refine((keys) => new Set(Object.values(keys)).size === Object.keys(keys).length);
 export type ReviewKeys = z.infer<typeof reviewKeysSchema>;
@@ -107,7 +106,6 @@ export const defaultSettings: Settings = {
     next: 'n',
     previous: 'p',
     zen: 'z',
-    sidebar: 'b',
   },
   githubPromptDismissed: false,
   wslDistro: 'Ubuntu',
