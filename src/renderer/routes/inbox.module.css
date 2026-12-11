@@ -3,7 +3,7 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: var(--space-12);
+  gap: var(--layout-gap);
   height: 100%;
 }
 
@@ -14,7 +14,7 @@
   /* The list and the summary each scroll inside their own panel. */
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
-  gap: var(--space-16);
+  gap: var(--layout-gap);
 }
 
 .errors {
@@ -37,4 +37,9 @@
   flex: none;
   width: var(--icon-sm);
   height: var(--icon-sm);
+}
+
+.dismissError {
+  margin: 0;
+  color: var(--danger);
 }

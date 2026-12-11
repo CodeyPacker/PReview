@@ -1,4 +1,4 @@
-import { GitBranch, RefreshCw } from 'lucide-react';
+import { Archive, ArrowUpRight, GitBranch, RefreshCw } from 'lucide-react';
 import type { AgentTaskStatus } from '../../shared/contracts/agent-tasks.ts';
 import { Button } from '../components/Button/Button.tsx';
 import { IconButton } from '../components/IconButton/IconButton.tsx';
@@ -25,6 +25,10 @@ export interface PullRequestListProps {
   emptyMessage: string;
   selectedId: number | undefined;
   onSelect: (id: number) => void;
+  onOpenReview?: (id: number) => void;
+  dismissedCount?: number;
+  showingDismissed?: boolean;
+  onShowDismissedChange?: (show: boolean) => void;
   search: string;
   onSearchChange: (search: string) => void;
   repositoryOptions: { value: string; label: string }[];
@@ -43,6 +47,10 @@ export function PullRequestList({
   emptyMessage,
   selectedId,
   onSelect,
+  onOpenReview,
+  dismissedCount = 0,
+  showingDismissed = false,
+  onShowDismissedChange,
   search,
   onSearchChange,
   repositoryOptions,
@@ -88,6 +96,18 @@ export function PullRequestList({
           value={repositoryValue}
           onValueChange={onRepositoryChange}
         />
+        {onShowDismissedChange && (dismissedCount > 0 || showingDismissed) && (
+          <Button
+            className={styles.dismissedToggle}
+            variant="plain"
+            size="sm"
+            iconStart={<Archive aria-hidden />}
+            selected={showingDismissed}
+            onClick={() => onShowDismissedChange(!showingDismissed)}
+          >
+            {showingDismissed ? 'Back to Inbox' : `Dismissed (${dismissedCount})`}
+          </Button>
+        )}
       </div>
       {groups.length === 0 ? (
         <p className={styles.empty}>{emptyMessage}</p>
@@ -109,7 +129,7 @@ export function PullRequestList({
                       <li key={pull.id}>
                         <button
                           type="button"
-                          className={styles.item}
+                          className={cx(styles.item, onOpenReview && styles.withReviewAction)}
                           aria-current={pull.id === selectedId}
                           onClick={() => onSelect(pull.id)}
                         >
@@ -127,6 +147,16 @@ export function PullRequestList({
                             </span>
                           )}
                         </button>
+                        {onOpenReview && (
+                          <IconButton
+                            className={styles.openReview}
+                            variant="plain"
+                            tone="neutral"
+                            icon={<ArrowUpRight />}
+                            label={`Open review for #${pull.number} ${pull.title}`}
+                            onClick={() => onOpenReview(pull.id)}
+                          />
+                        )}
                       </li>
                     );
                   })}

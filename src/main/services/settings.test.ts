@@ -56,3 +56,12 @@ describe('settings', () => {
     expect(getSettings(db)).toEqual(defaultSettings);
   });
 });
+
+it('persists local PR dismissals until explicitly restored', () => {
+  const url = 'https://github.com/octo/app/pull/7';
+  updateSettings(db, { dismissedPullRequestUrls: [url] });
+  updateSettings(db, { theme: 'dark' });
+  expect(getSettings(db).dismissedPullRequestUrls).toEqual([url]);
+  updateSettings(db, { dismissedPullRequestUrls: [] });
+  expect(getSettings(db).dismissedPullRequestUrls).toEqual([]);
+});

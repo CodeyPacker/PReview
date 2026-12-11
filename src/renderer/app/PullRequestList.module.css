@@ -91,6 +91,7 @@
 }
 
 .list > li {
+  position: relative;
   min-width: 0;
 }
 
@@ -141,4 +142,19 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-4);
+}
+
+.withReviewAction {
+  padding-right: var(--space-48);
+}
+
+.openReview {
+  position: absolute;
+  top: var(--space-8);
+  right: var(--space-8);
+}
+
+.dismissedToggle {
+  grid-column: 1 / -1;
+  justify-self: start;
 }

@@ -121,7 +121,7 @@ test('reviews a local branch', async () => {
     await shot(page, '6-inbox');
 
     // Merged into main, so nothing is left to review.
-    await page.getByRole('button', { name: 'Open Review' }).click();
+    await page.getByRole('button', { name: 'Open Review', exact: true }).click();
     git('add', '.');
     git('commit', '-qm', 'the rest');
     git('branch', '-f', 'main', 'keyboard-nav');
@@ -209,7 +209,7 @@ test('sends a local branch to the agent, undoes its edits and creates a pull req
     await expect(page.getByText('You undid these edits.')).toBeVisible();
     expect((await calls())['localReviews.undoEdits']).toEqual({ taskId: 1 });
 
-    await page.getByRole('button', { name: 'Open Review' }).click();
+    await page.getByRole('button', { name: 'Open Review', exact: true }).click();
     await page.getByRole('button', { name: 'Finish Review' }).click();
     await page.getByRole('menuitem', { name: /Send to Agent/ }).click();
     await expect(page.getByRole('dialog')).toContainText(
@@ -224,7 +224,7 @@ test('sends a local branch to the agent, undoes its edits and creates a pull req
       sendToAgent: true,
     });
     await page.getByRole('dialog').getByRole('button', { name: 'Done' }).click();
-    await page.getByRole('button', { name: 'Open Review' }).click();
+    await page.getByRole('button', { name: 'Open Review', exact: true }).click();
 
     await page.getByRole('button', { name: 'Finish Review' }).click();
     await page.getByRole('menuitem', { name: /Create Pull Request/ }).click();

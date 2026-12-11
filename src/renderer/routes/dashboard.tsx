@@ -1,7 +1,6 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   ArrowRight,
-  Bot,
   GitBranch,
   Bug,
   Calendar,
@@ -13,9 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { useMemo } from 'react';
-import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import type { PullRequest } from '../../shared/contracts/pull-requests.ts';
-import { agentStatus } from '../app/agentStatus.ts';
 import { relativeTime } from '../app/relativeTime.ts';
 import { repositoryName } from '../app/repositoryName.ts';
 import { characterArt } from '../lib/characterArt.ts';
@@ -31,8 +28,6 @@ import { ProgressBar } from '../components/ProgressBar/index.ts';
 import { StatCard, type StatCardProps } from '../components/StatCard/index.ts';
 import type { ProgressStat } from '../../shared/contracts/progression.ts';
 import { StatusPill } from '../components/StatusPill/index.ts';
-import { TabPanel, Tabs } from '../components/Tabs/index.ts';
-import { useAgentTasks } from '../hooks/useAgentTasks.ts';
 import { useGitHubAuth } from '../hooks/useGitHubAuth.ts';
 import { useProgression, useProgressStats } from '../hooks/useProgression.ts';
 import { usePullRequests } from '../hooks/usePullRequests.ts';
@@ -50,7 +45,6 @@ const PENDING_STATES: readonly PullRequest['reviewState'][] = [
 ];
 const PENDING_SHOWN = 3;
 const RECENT_SHOWN = 4;
-const AGENT_TASKS_SHOWN = 3;
 
 function greeting(hour: number): string {
   if (hour < 12) return 'Good morning,';
@@ -58,25 +52,11 @@ function greeting(hour: number): string {
   return 'Good evening,';
 }
 
-type AgentTab = 'active' | 'completed' | 'attention';
-
-const agentTabOf = (task: AgentTask): AgentTab => {
-  if (task.status === 'queued' || task.status === 'running') return 'active';
-  if (
-    task.status === 'completed' &&
-    task.push?.status !== 'waiting' &&
-    task.ci?.status !== 'failed'
-  )
-    return 'completed';
-  return 'attention';
-};
-
 function DashboardPage() {
   const navigate = useNavigate();
   const { data: auth } = useGitHubAuth();
   const { data: repositoryState } = useRepositories();
   const { data: pullRequestState } = usePullRequests();
-  const { data: agentTasks } = useAgentTasks();
   const { data: progression } = useProgression().progression;
   const { data: progressStats } = useProgressStats();
   const accountLevel = progression?.account;
@@ -122,18 +102,6 @@ function DashboardPage() {
     (pull) => !pull.local && PENDING_STATES.includes(pull.reviewState),
   );
   const recent = pullRequests.filter((pull) => pull.opened).slice(0, RECENT_SHOWN);
-  const pullRequestById = useMemo(
-    () => new Map(pullRequests.map((pull) => [pull.id, pull])),
-    [pullRequests],
-  );
-  const tasksByTab = useMemo(() => {
-    const groups: Record<AgentTab, AgentTask[]> = { active: [], completed: [], attention: [] };
-    for (const task of agentTasks ?? []) groups[agentTabOf(task)].push(task);
-    // Running tasks come first, then the queue in the order it will run.
-    groups.active.sort((a, b) => (a.queue?.position ?? 0) - (b.queue?.position ?? 0));
-    return groups;
-  }, [agentTasks]);
-
   // The greeting uses the first connected account.
   const [account] = auth?.accounts ?? [];
   const name = account ? (account.name ?? account.login) : undefined;
@@ -307,48 +275,6 @@ function DashboardPage() {
       </div>
 
       <div className={styles.bottom}>
-        <Panel className={styles.fill} title="Agent Work" icon={<Bot aria-hidden />}>
-          <Tabs
-            className={styles.tabs}
-            aria-label="Agent work"
-            size="sm"
-            items={[
-              { value: 'active', label: 'Active', count: tasksByTab.active.length },
-              { value: 'completed', label: 'Completed' },
-              { value: 'attention', label: 'Needs Attention', count: tasksByTab.attention.length },
-            ]}
-          >
-            {(['active', 'completed', 'attention'] as const).map((tab) => (
-              <TabPanel key={tab} value={tab}>
-                {tasksByTab[tab].length === 0 ? (
-                  <p className={styles.empty}>No agent tasks here.</p>
-                ) : (
-                  <div className={styles.list}>
-                    {tasksByTab[tab].slice(0, AGENT_TASKS_SHOWN).map((task) => {
-                      const pull = pullRequestById.get(task.pullRequestId);
-                      return (
-                        <ListItem
-                          key={task.id}
-                          density="sm"
-                          onClick={() => openReview(task.pullRequestId)}
-                          leading={<IconTile icon={<Bot />} tone="info" size="md" />}
-                          eyebrow={pull && repositoryNames.get(pull.repositoryId)}
-                          title={pull ? titleOf(pull) : 'Pull request'}
-                          meta={
-                            task.queue
-                              ? `${task.queue.position} of ${task.queue.total} in queue`
-                              : relativeTime(task.finishedAt ?? task.startedAt ?? task.createdAt)
-                          }
-                          trailing={<StatusPill status={agentStatus[task.status]} size="sm" />}
-                        />
-                      );
-                    })}
-                  </div>
-                )}
-              </TabPanel>
-            ))}
-          </Tabs>
-        </Panel>
         <Panel
           className={cx(styles.fill, styles.optional)}
           title="Your Characters"

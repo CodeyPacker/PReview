@@ -1,5 +1,5 @@
 import { Outlet, useLocation } from '@tanstack/react-router';
-import { House, Inbox, Plug, Settings, Smile, Trophy } from 'lucide-react';
+import { LayoutDashboard, Inbox, Plug, Settings, Smile, Trophy } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type SetStateAction } from 'react';
 import wordmark from '../assets/wordmark-light.png';
 import { usePullRequests } from '../hooks/usePullRequests.ts';
@@ -61,7 +61,6 @@ export function AppShell() {
               <img src={wordmark} alt="PReview" />
             </div>
             <nav aria-label="Main" className={styles.nav}>
-              <NavItem to="/dashboard" icon={<House />} label="Dashboard" />
               <NavItem
                 to="/inbox"
                 icon={<Inbox />}
@@ -69,6 +68,7 @@ export function AppShell() {
                 count={unopened}
                 countTone="warning"
               />
+              <NavItem to="/dashboard" icon={<LayoutDashboard />} label="Overview" />
               <NavItem to="/characters" icon={<Smile />} label="Characters" />
               <NavItem to="/achievements" icon={<Trophy />} label="Achievements" />
               <NavItem to="/integrations" icon={<Plug />} label="Integrations" />

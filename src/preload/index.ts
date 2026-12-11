@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 import { contextBridge, ipcRenderer } from 'electron';
 import type { IpcChannel, IpcInput, IpcOutput } from '../shared/contracts/ipc.ts';
 import type { PreviewApi } from '../shared/contracts/preload.ts';
@@ -166,5 +167,11 @@ const api: PreviewApi = {
     answer: (answer) => invoke('agentTasks.answer', answer),
   },
 };
+
+// Native window full screen does not use the browser Fullscreen API.
+ipcRenderer.on('window.fullScreenChanged', (_event, fullScreen: unknown) => {
+  if (typeof fullScreen !== 'boolean') return;
+  document.documentElement.toggleAttribute('data-window-full-screen', fullScreen);
+});
 
 contextBridge.exposeInMainWorld('preview', api);

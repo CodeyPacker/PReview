@@ -49,12 +49,14 @@ export type ReviewAction = keyof ReviewKeys;
 export const agentModelSchema = z.enum(['default', 'fable', 'opus', 'sonnet', 'haiku']);
 export type AgentModel = z.infer<typeof agentModelSchema>;
 
-// 'last-review' opens the review on show when the app closed, or the Dashboard without one.
+// 'last-review' opens the review on show when the app closed, or the Inbox without one.
 export const startupScreenSchema = z.enum(['last-review', 'dashboard', 'inbox']);
 export type StartupScreen = z.infer<typeof startupScreenSchema>;
 
 export const settingsSchema = z.strictObject({
   startupScreen: startupScreenSchema,
+  // Locally hidden PRs stay dismissed until the user restores them.
+  dismissedPullRequestUrls: z.array(z.url()),
   launchAtLogin: z.boolean(),
   autoCheckUpdates: z.boolean(),
   // Closing the window hides it and agents keep running. When false, closing quits.
@@ -87,7 +89,8 @@ export const settingsPatchSchema = settingsSchema.partial();
 export type SettingsPatch = z.infer<typeof settingsPatchSchema>;
 
 export const defaultSettings: Settings = {
-  startupScreen: 'last-review',
+  startupScreen: 'inbox',
+  dismissedPullRequestUrls: [],
   launchAtLogin: false,
   autoCheckUpdates: true,
   keepRunningOnClose: true,

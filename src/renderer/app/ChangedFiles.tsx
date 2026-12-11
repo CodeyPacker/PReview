@@ -36,6 +36,7 @@ export const UNCOMMITTED = 'uncommitted';
 export interface ChangedFilesProps {
   id?: string;
   className?: string;
+  navigation?: ReactNode;
   // The pull request's commits, oldest first. The files of one can be shown on their own.
   commits?: readonly PullRequestCommit[];
   // Adds the choice of the changes since the last submitted review.
@@ -74,6 +75,7 @@ export interface ChangedFilesProps {
 export function ChangedFiles({
   id,
   className,
+  navigation,
   commits,
   hasLastReview = false,
   hasUncommitted = false,
@@ -192,6 +194,7 @@ export function ChangedFiles({
     <Panel
       id={id}
       className={className}
+      beforeHeader={navigation}
       title="Changed files"
       icon={<FileDiff aria-hidden />}
       count={totalFiles}

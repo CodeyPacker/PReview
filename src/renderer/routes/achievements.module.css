@@ -3,7 +3,7 @@
 .page {
   display: grid;
   align-content: start;
-  gap: var(--space-16);
+  gap: var(--layout-gap);
   max-width: 1080px;
 }
 

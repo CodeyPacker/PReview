@@ -4,6 +4,7 @@
 :root,
 [data-theme='light'] {
   color-scheme: light;
+  --layout-gap: var(--space-8); /* Space between panels and around the workspace. */
   --canvas: #f2f1f7; /* Window ground behind every panel. Lavender-grey, never pure white. */
   --canvas-tint: #e6e9fa; /* Top stop of the ambient sky wash on the window ground (bottom stop is `canvas`). */
   --surface: #ffffffb8; /* Glass panels (sidebar, cards, toolbars). Pair with `blur-glass` backdrop blur. */

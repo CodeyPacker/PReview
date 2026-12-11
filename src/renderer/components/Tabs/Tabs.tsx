@@ -20,7 +20,7 @@ export interface TabsProps<V extends string = string> {
   'aria-labelledby'?: string;
   className?: string;
   // TabPanel elements, one per item value.
-  children?: ReactNode;
+  children?: ReactNode | ((navigation: ReactNode) => ReactNode);
 }
 
 export function Tabs<V extends string = string>({
@@ -40,31 +40,40 @@ export function Tabs<V extends string = string>({
     defaultValue ?? (items[0]?.value as V),
     onValueChange,
   );
+  const navigation = (
+    <BaseTabs.List {...aria} className={cx(styles.list, styles[size], block && styles.block)}>
+      {items.map((item) => (
+        <BaseTabs.Tab
+          key={item.value}
+          value={item.value}
+          disabled={item.disabled}
+          className={styles.tab}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+          {item.accessory}
+          {item.count !== undefined && (
+            <Count value={item.count} tone={item.value === selected ? 'accent' : 'neutral'} />
+          )}
+        </BaseTabs.Tab>
+      ))}
+      <BaseTabs.Indicator data-tab-indicator className={styles.indicator} />
+    </BaseTabs.List>
+  );
   return (
     <BaseTabs.Root
       value={selected}
       onValueChange={(next: V) => setSelected(next)}
       className={className}
     >
-      <BaseTabs.List {...aria} className={cx(styles.list, styles[size], block && styles.block)}>
-        {items.map((item) => (
-          <BaseTabs.Tab
-            key={item.value}
-            value={item.value}
-            disabled={item.disabled}
-            className={styles.tab}
-          >
-            {item.icon}
-            <span>{item.label}</span>
-            {item.accessory}
-            {item.count !== undefined && (
-              <Count value={item.count} tone={item.value === selected ? 'accent' : 'neutral'} />
-            )}
-          </BaseTabs.Tab>
-        ))}
-        <BaseTabs.Indicator data-tab-indicator className={styles.indicator} />
-      </BaseTabs.List>
-      {children}
+      {typeof children === 'function' ? (
+        children(navigation)
+      ) : (
+        <>
+          {navigation}
+          {children}
+        </>
+      )}
     </BaseTabs.Root>
   );
 }

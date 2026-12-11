@@ -112,6 +112,11 @@ function createWindow(lifetime: WindowLifetime): void {
 
   if (!hiddenForTests) win.once('ready-to-show', () => win.show());
 
+  const syncFullScreen = () => win.webContents.send('window.fullScreenChanged', win.isFullScreen());
+  win.on('enter-full-screen', syncFullScreen);
+  win.on('leave-full-screen', syncFullScreen);
+  win.webContents.on('did-finish-load', syncFullScreen);
+
   // Closing normally hides the window, so running agents continue. Quitting is what ends the app.
   win.on('close', (event) => {
     const action = lifetime.closeAction;

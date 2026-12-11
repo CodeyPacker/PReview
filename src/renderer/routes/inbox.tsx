@@ -13,7 +13,12 @@ import { ReviewBranchDialog } from '../app/ReviewBranchDialog.tsx';
 import { repositoryName } from '../app/repositoryName.ts';
 import { useAgentTasks } from '../hooks/useAgentTasks.ts';
 import { findAccount, useGitHubAuth } from '../hooks/useGitHubAuth.ts';
-import { usePullRequests, useRefreshPullRequests } from '../hooks/usePullRequests.ts';
+import {
+  useDismissPullRequest,
+  usePullRequests,
+  useRefreshPullRequests,
+} from '../hooks/usePullRequests.ts';
+import { useSettings } from '../hooks/useSettings.ts';
 import { useRepositories } from '../hooks/useRepositories.ts';
 import styles from './inbox.module.css';
 
@@ -24,7 +29,10 @@ const ALL_REPOSITORIES = 'all';
 function InboxPage() {
   const { data: auth } = useGitHubAuth();
   const { data: repositoryState } = useRepositories();
-  const { data: pullRequestState } = usePullRequests();
+  const { data: pullRequestState } = usePullRequests(true);
+  const { data: settings } = useSettings();
+  const dismissPullRequest = useDismissPullRequest();
+  const [showingDismissed, setShowingDismissed] = useState(false);
   const { mutate: refresh } = useRefreshPullRequests();
   const [search, setSearch] = useState('');
   const [repositoryValue, setRepositoryValue] = useState(ALL_REPOSITORIES);
@@ -52,7 +60,19 @@ function InboxPage() {
   // Opening the Inbox syncs right away instead of waiting for the next poll.
   useEffect(() => refresh(), [refresh]);
 
-  const allPullRequests = pullRequestState?.pullRequests;
+  const dismissedUrls = useMemo(
+    () => new Set(settings?.dismissedPullRequestUrls ?? []),
+    [settings?.dismissedPullRequestUrls],
+  );
+  const dismissedCount =
+    pullRequestState?.pullRequests.filter((pull) => dismissedUrls.has(pull.url)).length ?? 0;
+  const allPullRequests = useMemo(
+    () =>
+      pullRequestState?.pullRequests.filter(
+        (pull) => dismissedUrls.has(pull.url) === showingDismissed,
+      ),
+    [pullRequestState, dismissedUrls, showingDismissed],
+  );
   const monitored = useMemo(
     () =>
       (repositoryState?.repositories ?? []).filter(
@@ -119,6 +139,8 @@ function InboxPage() {
     emptyMessage = 'No open pull requests in your monitored repositories.';
   }
 
+  if (showingDismissed && !allPullRequests?.length) emptyMessage = 'No dismissed pull requests.';
+
   return (
     <div className={styles.page}>
       {errors.length > 0 && (
@@ -131,14 +153,31 @@ function InboxPage() {
           ))}
         </ul>
       )}
+      {dismissPullRequest.isError && (
+        <p role="alert" className={styles.dismissError}>
+          Could not update the Inbox. Try again.
+        </p>
+      )}
       <div className={styles.workspace}>
         <PullRequestList
           groups={groups}
+          dismissedCount={dismissedCount}
+          showingDismissed={showingDismissed}
+          onShowDismissedChange={(show) => {
+            setShowingDismissed(show);
+            setSelectedId(undefined);
+          }}
           repositoryNames={repositoryNames}
           agentStatuses={agentStatuses}
           emptyMessage={emptyMessage}
           selectedId={selected?.id}
           onSelect={setSelectedId}
+          onOpenReview={(id) =>
+            void navigate({
+              to: '/review/$pullRequestId',
+              params: { pullRequestId: String(id) },
+            })
+          }
           search={search}
           onSearchChange={setSearch}
           repositoryOptions={repositoryOptions}
@@ -161,6 +200,22 @@ function InboxPage() {
             }
           }}
           onRemove={() => selected && setRemoving({ id: selected.id, branch: selected.title })}
+          dismissed={showingDismissed}
+          dismissing={dismissPullRequest.isPending || !settings}
+          onDismissChange={
+            selected && !selected.local
+              ? () => {
+                  const index = pullRequests.indexOf(selected);
+                  const next = pullRequests[index + 1] ?? pullRequests[index - 1];
+                  dismissPullRequest.mutate(
+                    { url: selected.url, dismissed: !showingDismissed },
+                    {
+                      onSuccess: () => setSelectedId(next?.id),
+                    },
+                  );
+                }
+              : undefined
+          }
           onClose={
             selected && ownPullRequest
               ? () => {

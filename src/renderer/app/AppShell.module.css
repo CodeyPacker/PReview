@@ -5,9 +5,9 @@
   position: relative;
   display: grid;
   grid-template-columns: 58px minmax(0, 1fr);
-  gap: var(--space-8);
+  gap: var(--layout-gap);
   height: 100%;
-  padding: var(--space-16);
+  padding: var(--layout-gap);
   transition:
     grid-template-columns 200ms ease,
     gap 200ms ease;
@@ -86,7 +86,7 @@
 .main {
   display: grid;
   grid-template-rows: minmax(0, 1fr);
-  gap: var(--space-8);
+  gap: var(--layout-gap);
   min-height: 0;
 }
 
@@ -102,8 +102,8 @@
   }
 }
 
-/* macOS draws its window buttons in a strip across the top. The sidebar and page start 8px
-   below them. A page that is a single panel row, like the review, puts its header in the strip.
+/* macOS draws its window buttons in a strip across the top. Pages start below them.
+   A page that is a single panel row, like the review, puts its header in the strip.
    The strip drags the window, and anything in it that is clickable opts out of dragging. */
 .mac {
   --titlebar: 44px;
@@ -123,13 +123,13 @@
   -webkit-app-region: drag;
 }
 
-.mac .sidebarSlot,
 .mac .main {
   padding-top: var(--titlebar);
 }
 
-.mac.review .main {
-  padding-top: 0;
+/* Review panels sit beside the window buttons, so only the sidebar needs their clearance. */
+.mac.review:not(.zen) .main {
+  padding-top: var(--layout-gap);
 }
 
 /* In Zen Mode the window buttons sit on the page, so the header starts after them. */
@@ -137,7 +137,13 @@
   --window-controls-inset: 76px;
 }
 
-/* Review panels share the same top edge below the padded review controls. */
-.review .sidebarSlot {
-  padding-top: var(--review-header-height);
+/* Keep the sidebar below the macOS window buttons. */
+.mac .sidebarSlot {
+  padding-top: var(--titlebar);
+}
+
+/* Native full screen hides the window buttons, freeing the sidebar's top edge. */
+:global(html[data-window-full-screen]) .mac .sidebarSlot,
+:global(html[data-window-full-screen]) .mac .main {
+  padding-top: var(--layout-gap);
 }

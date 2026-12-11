@@ -542,22 +542,25 @@ test('reloads the window after a crash, and asks before reloading a second time'
   }
 });
 
-test('opens on the dashboard and navigates from the sidebar', async () => {
+test('opens on Inbox and keeps progress on Overview', async () => {
   const app = await launch();
   const page = await app.firstWindow();
   await dismissGitHubPrompt(page);
   const nav = page.getByRole('navigation', { name: 'Main' });
 
-  await expect(page.getByRole('heading', { level: 2, name: 'Pending Reviews' })).toBeVisible();
-  await expect(nav.getByRole('link', { name: 'Dashboard' })).toHaveAttribute(
-    'aria-current',
-    'page',
-  );
+  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
 
   await nav.getByRole('link', { name: 'Inbox' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Inbox' })).toHaveAttribute('aria-current', 'page');
   expect(new URL(page.url()).hash).toBe('#/inbox');
+
+  await nav.getByRole('link', { name: 'Overview' }).click();
+  await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 1, name: 'Overview' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Your Progress' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Agent Work' })).toHaveCount(0);
 
   for (const name of ['Characters', 'Achievements', 'Integrations', 'Settings']) {
     await nav.getByRole('link', { name }).click();
@@ -567,11 +570,38 @@ test('opens on the dashboard and navigates from the sidebar', async () => {
   await app.close();
 });
 
+test('moves the sidebar up only in native full screen', async () => {
+  test.skip(process.platform !== 'darwin', 'macOS window button spacing');
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    const sidebar = page.locator('#main-sidebar');
+    const windowedTop = (await sidebar.boundingBox())!.y;
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]!;
+      win.show();
+      win.setFullScreen(true);
+    });
+    await expect(page.locator('html')).toHaveAttribute('data-window-full-screen', '');
+    await expect.poll(async () => (await sidebar.boundingBox())!.y).toBeLessThan(windowedTop);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-window-full-screen', '');
+    await app.evaluate(({ BrowserWindow }) =>
+      BrowserWindow.getAllWindows()[0]!.setFullScreen(false),
+    );
+    await expect(page.locator('html')).not.toHaveAttribute('data-window-full-screen');
+    await expect.poll(async () => (await sidebar.boundingBox())!.y).toBe(windowedTop);
+  } finally {
+    await app.close();
+  }
+});
+
 test('applies the saved theme to the window', async () => {
   let app = await launch();
   let page = await app.firstWindow();
   await dismissGitHubPrompt(page);
-  await expect(page.getByRole('heading', { level: 2, name: 'Pending Reviews' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBeUndefined();
   await page.evaluate(() => window.preview.settings.update({ theme: 'dark' }));
   await app.close();
@@ -594,7 +624,7 @@ test('prompts to connect GitHub until the prompt is dismissed', async () => {
 
   app = await launch();
   page = await app.firstWindow();
-  await expect(page.getByRole('heading', { level: 2, name: 'Pending Reviews' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
   const nav = page.getByRole('navigation', { name: 'Main' });
@@ -701,7 +731,7 @@ test('shows icon-only navigation with hover and keyboard labels', async () => {
     await dismissGitHubPrompt(page);
     const sidebar = page.locator('#main-sidebar');
     const nav = sidebar.getByRole('navigation', { name: 'Main' });
-    const dashboard = nav.getByRole('link', { name: 'Dashboard', exact: true });
+    const dashboard = nav.getByRole('link', { name: 'Overview', exact: true });
     const inbox = nav.getByRole('link', { name: 'Inbox', exact: true });
 
     expect((await sidebar.boundingBox())?.width).toBeLessThan(64);
@@ -709,7 +739,7 @@ test('shows icon-only navigation with hover and keyboard labels', async () => {
     await expect(sidebar.getByRole('img', { name: 'PReview' })).toBeVisible();
     await expect(sidebar.getByRole('region', { name: 'Your companion' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Collapse navigation/ })).toHaveCount(0);
-    await expect(dashboard).toHaveAttribute('aria-current', 'page');
+    await expect(inbox).toHaveAttribute('aria-current', 'page');
 
     // The last link's tooltip can still be fading out when the next one opens.
     const inboxTooltip = page.getByRole('tooltip').filter({ hasText: 'Inbox' });
@@ -718,12 +748,12 @@ test('shows icon-only navigation with hover and keyboard labels', async () => {
     await page.mouse.move(200, 350);
     await expect(page.getByRole('tooltip')).toHaveCount(0);
 
-    await dashboard.focus();
+    await inbox.focus();
     await page.keyboard.press('Tab');
-    await expect(inbox).toBeFocused();
-    await expect(inboxTooltip).toBeVisible();
+    await expect(dashboard).toBeFocused();
+    await expect(page.getByRole('tooltip').filter({ hasText: 'Overview' })).toBeVisible();
     await page.keyboard.press('Enter');
-    await expect(inbox).toHaveAttribute('aria-current', 'page');
+    await expect(dashboard).toHaveAttribute('aria-current', 'page');
   } finally {
     await app.close();
   }
@@ -2945,9 +2975,13 @@ test('shows the Summary and switches to and from the diff without losing the sel
     const tabsBox = (await page
       .getByRole('tablist', { name: 'Pull request', exact: true })
       .boundingBox())!;
-    expect(Math.abs(sidebarTop - summaryTop)).toBeLessThan(1);
+    if (process.platform === 'darwin') expect(summaryTop).toBeLessThan(sidebarTop);
+    else expect(Math.abs(sidebarTop - summaryTop)).toBeLessThan(1);
     expect(tabsBox.y).toBeGreaterThanOrEqual(8);
-    expect(summaryTop - tabsBox.y - tabsBox.height).toBeGreaterThanOrEqual(8);
+    const filesBox = (await page.locator('#review-files').boundingBox())!;
+    expect(Math.abs(filesBox.y - summaryTop)).toBeLessThan(1);
+    expect(tabsBox.y).toBeGreaterThan(filesBox.y);
+    expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(filesBox.x + filesBox.width);
 
     for (const width of [1440, 1024]) {
       await app.evaluate(
@@ -2968,7 +3002,7 @@ test('shows the Summary and switches to and from the diff without losing the sel
       await expect(page.locator('[data-tab-indicator]').first()).toHaveCSS('height', '32px');
       expect(
         Math.abs(
-          (await summary.boundingBox())!.y - (await page.locator('#main-sidebar').boundingBox())!.y,
+          (await summary.boundingBox())!.y - (await page.locator('#review-files').boundingBox())!.y,
         ),
       ).toBeLessThan(1);
       await page.screenshot({ path: test.info().outputPath(`review-header-${width}.png`) });
@@ -3010,7 +3044,7 @@ test('shows the Summary and switches to and from the diff without losing the sel
     await expect(summary.getByText('Add a login page')).toBeVisible();
     await page.screenshot({ path: test.info().outputPath('review-summary.png') });
 
-    await expect(changesTab).toHaveText('Changes+2-2');
+    await expect(changesTab).toHaveText('Changes2');
     await changesTab.click();
     await expect
       .poll(() =>
@@ -3049,6 +3083,19 @@ test('shows the Summary and switches to and from the diff without losing the sel
     await page.keyboard.press('Control+a');
     await changesTab.click();
     await expect(filename).toHaveText('b.ts');
+    const diffPanel = page.getByRole('region', { name: 'b.ts', exact: true });
+    expect(
+      Math.abs(
+        (await diffPanel.boundingBox())!.y - (await page.locator('#review-files').boundingBox())!.y,
+      ),
+    ).toBeLessThan(1);
+    await page.getByRole('button', { name: 'Collapse changed files', exact: true }).click();
+    await expect(summaryTab).toBeVisible();
+    await summaryTab.click();
+    await expect(page.getByRole('button', { name: 'Finish Review', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Expand changed files', exact: true }).click();
+    await expect(page.locator('#review-files').getByRole('tab', { name: 'Summary' })).toBeVisible();
+    await changesTab.click();
     await expect(page.getByRole('button', { name: 'Approve file', exact: true })).toHaveAttribute(
       'aria-pressed',
       'false',
@@ -3459,48 +3506,18 @@ test('folds unchanged lines and reveals a search match inside them', async () =>
   }
 });
 
-test('lists active agent tasks on the Dashboard in the order they will run', async () => {
+test('opens a review directly from the Inbox list', async () => {
   const app = await launch();
   try {
     const page = await app.firstWindow();
     await dismissGitHubPrompt(page);
-    const task = (id: number, status: string, queue: unknown) => ({
-      id,
-      pullRequestId: 1,
-      status,
-      attempts: 0,
-      error: null,
-      queue,
-      report: null,
-      costUsd: null,
-      question: null,
-      push: null,
-      ci: null,
-      createdAt: '2026-10-31T12:00:00Z',
-      startedAt: null,
-      finishedAt: null,
-    });
-    await mockIpc(app, {
-      'pullRequests.list': pullRequestsState('Queued work'),
-      // Newest first, as the main process lists them.
-      'agentTasks.list': [
-        task(3, 'queued', { position: 1, total: 2 }),
-        task(2, 'queued', { position: 2, total: 2 }),
-        task(1, 'running', null),
-      ],
-    });
-    await page.evaluate(() => {
-      location.hash = '/dashboard';
-    });
+    await mockIpc(app, { 'pullRequests.list': pullRequestsState('Review directly') });
     await page.reload();
-
-    const items = page
-      .getByRole('tabpanel', { name: /^Active/ })
-      .getByRole('button', { name: /Queued work/ });
-    await expect(items).toHaveCount(3);
-    await expect(items.nth(0)).not.toContainText('in queue');
-    await expect(items.nth(1)).toContainText('1 of 2 in queue');
-    await expect(items.nth(2)).toContainText('2 of 2 in queue');
+    await expect(page).toHaveURL(/#\/inbox$/);
+    await expect(page.getByRole('heading', { name: 'Your Progress' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Open review for #7 Review directly' }).click();
+    await expect(page).toHaveURL(/#\/review\/1$/);
+    await expect(page.getByRole('tab', { name: 'Summary' })).toBeVisible();
   } finally {
     await app.close();
   }
@@ -4271,6 +4288,64 @@ test('returns to the review after tour planning fails', async () => {
     ).toContainText('Claude is not signed in.');
     await page.getByRole('button', { name: 'Return to review', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'a.ts', exact: true })).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('keeps a dismissed PR hidden until it is restored', async () => {
+  let app = await launch();
+  try {
+    let page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    const baseState = pullRequestsState('Another author PR');
+    const state = {
+      ...baseState,
+      pullRequests: baseState.pullRequests.map((pull) => ({
+        ...pull,
+        author: {
+          login: 'someone-else',
+          avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+          bot: false,
+        },
+      })),
+    };
+    const mockInbox = async () =>
+      mockIpc(app, {
+        'pullRequests.list': state,
+        'pullRequests.refresh': state,
+        'pullRequestFiles.getDescription': 'A PR from another author.',
+        'pullRequestFiles.list': { headSha: 'abcdef1', mergeBase: 'abcdef0', files: [] },
+        'pullRequestFiles.listCommits': [],
+      });
+    await mockInbox();
+    await page.reload();
+    await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Open review for #7/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Dismissed (1)', exact: true })).toBeVisible();
+
+    // A new process, new commits, and a replaced local row must not bring it back.
+    await app.close();
+    app = await launch();
+    page = await app.firstWindow();
+    state.pullRequests[0]!.id = 99;
+    state.pullRequests[0]!.headSha = 'new-head';
+    state.pullRequests[0]!.title = 'Updated PR from another author';
+    await mockInbox();
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Dismissed (1)', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Open review for #7/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Dismissed (1)', exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Updated PR from another author', exact: true }),
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Restore to Inbox', exact: true }).click();
+    await expect(page.getByText('No dismissed pull requests.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to Inbox', exact: true }).click();
+    await expect(page.getByRole('button', { name: /^Open review for #7/ })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole('button', { name: /^Open review for #7/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Dismissed (1)', exact: true })).toHaveCount(0);
   } finally {
     await app.close();
   }

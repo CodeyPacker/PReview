@@ -39,7 +39,6 @@ import { pullRequestLabel, repositoryName } from '../app/repositoryName.ts';
 import { Button } from '../components/Button/Button.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { StatusPill } from '../components/StatusPill/StatusPill.tsx';
-import { DiffStat } from '../components/DiffStat/DiffStat.tsx';
 import { TabPanel, Tabs } from '../components/Tabs/Tabs.tsx';
 import { ToggleGroup } from '../components/ToggleGroup/ToggleGroup.tsx';
 import { usePullRequestFileDiff } from '../hooks/usePullRequestFiles.ts';
@@ -108,7 +107,7 @@ function ReviewPage() {
   const changesActive = tab === 'changes';
   const [openedChanges, setOpenedChanges] = useState(changesActive);
   if (changesActive && !openedChanges) setOpenedChanges(true);
-  const { data: pullRequestState, isPending } = usePullRequests();
+  const { data: pullRequestState, isPending } = usePullRequests(true);
   const { data: repositoryState } = useRepositories();
   const pullRequest = pullRequestState?.pullRequests.find((pull) => pull.id === pullRequestId);
   const { data: auth } = useGitHubAuth();
@@ -257,7 +256,6 @@ function ReviewPage() {
     if (saved) setMode(saved.diffMode);
     if (saved?.view) setChosenView(saved.view);
   }
-  const [lineNumberOffset, setLineNumberOffset] = useState(52);
   const { filesCollapsed, setFilesCollapsed, zen, toggleZen } = useSidebar();
 
   function changeTab(next: ReviewTab) {
@@ -588,552 +586,613 @@ function ReviewPage() {
     reviewer !== undefined &&
     reviewer.login.toLowerCase() === pullRequest.author?.login.toLowerCase();
 
-  const totals = files.data?.files.reduce(
-    (total, file) => ({
-      additions: total.additions + file.additions,
-      deletions: total.deletions + file.deletions,
-    }),
-    { additions: 0, deletions: 0 },
+  const reviewActions = (
+    <div className={styles.headerActions}>
+      {local && (
+        <span role="status" className={styles.queued}>
+          {copyStatus}
+        </span>
+      )}
+      {agentTask && <StatusPill status={agentStatus[agentTask.status]} />}
+      {queuedReview && (
+        <span role="status" className={styles.queued}>
+          Review waiting to send
+        </span>
+      )}
+      <span role="status" className={styles.newCommits}>
+        {newCommits &&
+          (!local
+            ? 'New commits'
+            : changedOnDisk
+              ? `${plural(changedOnDisk, 'file')} changed on disk`
+              : 'Files changed on disk')}
+      </span>
+      {newCommits && (
+        <Button size="sm" iconStart={<RefreshCw aria-hidden />} onClick={showNewCommits}>
+          {local ? 'Show Changes' : 'Show new commits'}
+        </Button>
+      )}
+      {changesActive && tourStop && (
+        <ToggleGroup
+          aria-label="Tour layout"
+          size="sm"
+          value={tourLayout}
+          onValueChange={setTourLayout}
+          options={[
+            { value: 'split', label: 'Split' },
+            { value: 'stacked', label: 'Stacked' },
+          ]}
+        />
+      )}
+      <Button
+        size="sm"
+        iconStart={<TourIcon aria-hidden />}
+        disabled={!files.data || tour.planning || nothingLeft}
+        selected={tour.open}
+        aria-keyshortcuts={tour.open ? 'Escape' : undefined}
+        title={tour.open ? 'Exit tour (Esc)' : undefined}
+        onClick={tour.open ? tour.close : startTour}
+      >
+        {tour.open ? 'Exit tour' : 'Start tour'}
+      </Button>
+      {local ? (
+        <FinishLocalReviewMenu
+          roundNumber={round?.number}
+          filesApproved={filesApproved}
+          filesTotal={files.data?.files.length ?? 0}
+          draftCount={feedbackDrafts.length}
+          findingCount={unpublishedFindings.length}
+          openFindingCount={findings.filter((finding) => finding.resolution === 'open').length}
+          ready={files.data !== undefined}
+          hasFolder={local.folder !== null && !local.missing}
+          hasGitHub={repository?.github != null}
+          agentBusy={agentBusy}
+          onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+          onCopyPrompt={() => saveOpenComment(() => void copyPrompt())}
+          onCreatePullRequest={() => saveOpenComment(() => setCreateOpen(true))}
+          onRemove={() => setRemoveOpen(true)}
+        />
+      ) : (
+        <FinishReviewMenu
+          roundNumber={round?.number}
+          filesApproved={filesApproved}
+          filesTotal={files.data?.files.length ?? 0}
+          draftCount={sendableDrafts.length}
+          findingCount={unpublishedFindings.length}
+          openThreads={openThreads}
+          ownPullRequest={ownPullRequest}
+          canSubmit={files.data !== undefined}
+          agentBusy={agentBusy}
+          mergeWarning={agentMergeWarning(agentTask)}
+          roundFinished={roundFinished}
+          canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
+          onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
+          onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
+          onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+          onFinish={() => finishReview.mutate()}
+          onClose={() => setCloseOpen(true)}
+        />
+      )}
+    </div>
   );
 
   return (
     <Tabs<ReviewTab>
-      className={cx(styles.page, styles.reviewTabs, local && styles.localTabs)}
+      className={cx(styles.page, styles.reviewTabs)}
       aria-label={local ? 'Branch' : 'Pull request'}
       size="sm"
       value={tab}
       onValueChange={changeTab}
       items={[
         { value: 'summary', label: 'Summary' },
-        { value: 'changes', label: 'Changes', accessory: totals && <DiffStat {...totals} /> },
+        { value: 'changes', label: 'Changes', count: files.data?.files.length },
       ]}
     >
-      {local && (
-        <div className={styles.localIdentity}>
-          <StatusPill status="local" />
-          <span className={styles.localBranch} title={pullRequest.headBranch}>
-            {pullRequest.headBranch}
-          </span>
-        </div>
-      )}
-      <div className={styles.headerActions}>
-        {local && (
-          <span role="status" className={styles.queued}>
-            {copyStatus}
-          </span>
-        )}
-        {agentTask && <StatusPill status={agentStatus[agentTask.status]} />}
-        {queuedReview && (
-          <span role="status" className={styles.queued}>
-            Review waiting to send
-          </span>
-        )}
-        <span role="status" className={styles.newCommits}>
-          {newCommits &&
-            (!local
-              ? 'New commits'
-              : changedOnDisk
-                ? `${plural(changedOnDisk, 'file')} changed on disk`
-                : 'Files changed on disk')}
-        </span>
-        {newCommits && (
-          <Button size="sm" iconStart={<RefreshCw aria-hidden />} onClick={showNewCommits}>
-            {local ? 'Show Changes' : 'Show new commits'}
-          </Button>
-        )}
-        {changesActive && tourStop && (
-          <ToggleGroup
-            aria-label="Tour layout"
-            size="sm"
-            value={tourLayout}
-            onValueChange={setTourLayout}
-            options={[
-              { value: 'split', label: 'Split' },
-              { value: 'stacked', label: 'Stacked' },
-            ]}
-          />
-        )}
-        <Button
-          size="sm"
-          iconStart={<TourIcon aria-hidden />}
-          disabled={!files.data || tour.planning || nothingLeft}
-          selected={tour.open}
-          aria-keyshortcuts={tour.open ? 'Escape' : undefined}
-          title={tour.open ? 'Exit tour (Esc)' : undefined}
-          onClick={tour.open ? tour.close : startTour}
-        >
-          {tour.open ? 'Exit tour' : 'Start tour'}
-        </Button>
-        {local ? (
-          <FinishLocalReviewMenu
-            roundNumber={round?.number}
-            filesApproved={filesApproved}
-            filesTotal={files.data?.files.length ?? 0}
-            draftCount={feedbackDrafts.length}
-            findingCount={unpublishedFindings.length}
-            openFindingCount={findings.filter((finding) => finding.resolution === 'open').length}
-            ready={files.data !== undefined}
-            hasFolder={local.folder !== null && !local.missing}
-            hasGitHub={repository?.github != null}
-            agentBusy={agentBusy}
-            onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
-            onCopyPrompt={() => saveOpenComment(() => void copyPrompt())}
-            onCreatePullRequest={() => saveOpenComment(() => setCreateOpen(true))}
-            onRemove={() => setRemoveOpen(true)}
-          />
-        ) : (
-          <FinishReviewMenu
-            roundNumber={round?.number}
-            filesApproved={filesApproved}
-            filesTotal={files.data?.files.length ?? 0}
-            draftCount={sendableDrafts.length}
-            findingCount={unpublishedFindings.length}
-            openThreads={openThreads}
-            ownPullRequest={ownPullRequest}
-            canSubmit={files.data !== undefined}
-            agentBusy={agentBusy}
-            mergeWarning={agentMergeWarning(agentTask)}
-            roundFinished={roundFinished}
-            canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
-            onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
-            onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
-            onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
-            onFinish={() => finishReview.mutate()}
-            onClose={() => setCloseOpen(true)}
-          />
-        )}
-      </div>
-      <TabPanel value="summary" className={styles.summaryPanel} keepMounted>
-        {local ? (
-          <LocalReviewSummary
-            pullRequest={pullRequest}
-            local={local}
-            repository={label}
-            roundNumber={round?.number}
-            commits={commits.data}
-          />
-        ) : (
-          <ReviewSummary
-            active={!changesActive}
-            pullRequest={pullRequest}
-            repository={label}
-            roundNumber={round?.number}
-            commits={commits.data}
-          />
-        )}
-      </TabPanel>
-      {findingsOpen && (
-        <FindingsDialog
-          initialSelection={findingSelection}
-          open={findingsOpen}
-          onOpenChange={setFindingsOpen}
-          findings={findings}
-          loadScreenshot={loadFindingScreenshot}
-          onSave={({ id, ...finding }) =>
-            id === undefined
-              ? reviewFindings.create.mutateAsync({ pullRequestId, ...finding })
-              : reviewFindings.update.mutateAsync({ pullRequestId, id, ...finding })
-          }
-          onSetResolution={(id, resolution) =>
-            reviewFindings.setResolution.mutateAsync({ pullRequestId, id, resolution })
-          }
-          onDelete={(id) => reviewFindings.remove.mutateAsync(id)}
-        />
-      )}
-      <ClosePullRequestDialog
-        open={closeOpen}
-        onOpenChange={setCloseOpen}
-        pullRequestId={pullRequestId}
-        number={pullRequest.number}
-        agentBusy={agentBusy}
-        onClosed={() => void navigate({ to: '/inbox' })}
-      />
-      {removeOpen && (
-        <RemoveLocalReviewDialog
-          pullRequestId={pullRequestId}
-          branch={pullRequest.title}
-          onClose={() => setRemoveOpen(false)}
-          onRemoved={() => void navigate({ to: '/inbox' })}
-        />
-      )}
-      {createOpen && files.data && commits.data && (
-        <CreatePullRequestDialog
-          pullRequest={pullRequest}
-          repository={label}
-          headSha={files.data.headSha}
-          commits={commits.data}
-          onClose={() => setCreateOpen(false)}
-        />
-      )}
-      {files.data && (
+      {(navigation) => (
         <>
-          <AgentReviewDialog
-            local={local !== undefined}
-            open={agentReviewOpen}
-            onOpenChange={setAgentReviewOpen}
+          {findingsOpen && (
+            <FindingsDialog
+              initialSelection={findingSelection}
+              open={findingsOpen}
+              onOpenChange={setFindingsOpen}
+              findings={findings}
+              loadScreenshot={loadFindingScreenshot}
+              onSave={({ id, ...finding }) =>
+                id === undefined
+                  ? reviewFindings.create.mutateAsync({ pullRequestId, ...finding })
+                  : reviewFindings.update.mutateAsync({ pullRequestId, id, ...finding })
+              }
+              onSetResolution={(id, resolution) =>
+                reviewFindings.setResolution.mutateAsync({ pullRequestId, id, resolution })
+              }
+              onDelete={(id) => reviewFindings.remove.mutateAsync(id)}
+            />
+          )}
+          <ClosePullRequestDialog
+            open={closeOpen}
+            onOpenChange={setCloseOpen}
             pullRequestId={pullRequestId}
-            headSha={files.data.headSha}
-            mergeBase={files.data.mergeBase}
-            draftIds={feedbackDrafts.map((draft) => draft.id)}
-            draftsOutsideDiff={(currentDrafts?.length ?? 0) - feedbackDrafts.length}
-            findingIds={unpublishedFindings.map((finding) => finding.id)}
-            openThreads={openThreads}
-            onDone={() => void navigate({ to: '/inbox' })}
+            number={pullRequest.number}
+            agentBusy={agentBusy}
+            onClosed={() => void navigate({ to: '/inbox' })}
           />
-          <ReviewDialog
-            open={reviewOpen}
-            onOpenChange={setReviewOpen}
-            pullRequestId={pullRequestId}
-            pullRequestUrl={pullRequest.url}
-            headSha={files.data.headSha}
-            mergeBase={files.data.mergeBase}
-            draftIds={sendableDrafts.map((draft) => draft.id)}
-            draftsOutsideDiff={(currentDrafts?.length ?? 0) - sendableDrafts.length}
-            findingIds={unpublishedFindings.map((finding) => finding.id)}
-            chosenVerdict={chosenVerdict}
-            onVerdictChange={setChosenVerdict}
-            ownPullRequest={ownPullRequest}
-            agentTask={agentTask}
-            onDone={({ merged }) =>
-              void navigate(
-                merged
-                  ? {
-                      to: '/post-merge/$pullRequestId',
-                      params: { pullRequestId: String(pullRequestId) },
-                    }
-                  : { to: '/inbox' },
-              )
+          {removeOpen && (
+            <RemoveLocalReviewDialog
+              pullRequestId={pullRequestId}
+              branch={pullRequest.title}
+              onClose={() => setRemoveOpen(false)}
+              onRemoved={() => void navigate({ to: '/inbox' })}
+            />
+          )}
+          {createOpen && files.data && commits.data && (
+            <CreatePullRequestDialog
+              pullRequest={pullRequest}
+              repository={label}
+              headSha={files.data.headSha}
+              commits={commits.data}
+              onClose={() => setCreateOpen(false)}
+            />
+          )}
+          {files.data && (
+            <>
+              <AgentReviewDialog
+                local={local !== undefined}
+                open={agentReviewOpen}
+                onOpenChange={setAgentReviewOpen}
+                pullRequestId={pullRequestId}
+                headSha={files.data.headSha}
+                mergeBase={files.data.mergeBase}
+                draftIds={feedbackDrafts.map((draft) => draft.id)}
+                draftsOutsideDiff={(currentDrafts?.length ?? 0) - feedbackDrafts.length}
+                findingIds={unpublishedFindings.map((finding) => finding.id)}
+                openThreads={openThreads}
+                onDone={() => void navigate({ to: '/inbox' })}
+              />
+              <ReviewDialog
+                open={reviewOpen}
+                onOpenChange={setReviewOpen}
+                pullRequestId={pullRequestId}
+                pullRequestUrl={pullRequest.url}
+                headSha={files.data.headSha}
+                mergeBase={files.data.mergeBase}
+                draftIds={sendableDrafts.map((draft) => draft.id)}
+                draftsOutsideDiff={(currentDrafts?.length ?? 0) - sendableDrafts.length}
+                findingIds={unpublishedFindings.map((finding) => finding.id)}
+                chosenVerdict={chosenVerdict}
+                onVerdictChange={setChosenVerdict}
+                ownPullRequest={ownPullRequest}
+                agentTask={agentTask}
+                onDone={({ merged }) =>
+                  void navigate(
+                    merged
+                      ? {
+                          to: '/post-merge/$pullRequestId',
+                          params: { pullRequestId: String(pullRequestId) },
+                        }
+                      : { to: '/inbox' },
+                  )
+                }
+              />
+            </>
+          )}
+          <div
+            className={cx(
+              styles.workspace,
+              resizingFiles && styles.resizing,
+              filesCollapsed && styles.filesCollapsed,
+            )}
+            style={{ '--files-width': `${filesWidth}px` } as CSSProperties}
+          >
+            <div
+              className={styles.filesSlot}
+              inert={filesCollapsed}
+              aria-hidden={filesCollapsed || undefined}
+            >
+              {!filesCollapsed && filesToggle}
+              {browsing ? (
+                <RepositoryFiles
+                  id="review-files"
+                  className={styles.files}
+                  navigation={
+                    filesCollapsed ? undefined : (
+                      <>
+                        {navigation}
+                        {local && (
+                          <div className={styles.localIdentity}>
+                            <StatusPill status="local" />
+                            <span className={styles.localBranch} title={pullRequest.headBranch}>
+                              {pullRequest.headBranch}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    )
+                  }
+                  paths={repositoryFiles.data?.paths}
+                  truncated={repositoryFiles.data?.truncated ?? false}
+                  error={repositoryFiles.isError}
+                  selectedPath={selected?.path}
+                  onSelect={(path) => {
+                    changeTab('changes');
+                    selectFile(path);
+                  }}
+                  pullRequestId={pullRequestId}
+                  headSha={files.data?.headSha}
+                  selectedMatch={openMatch?.match}
+                  onSelectMatch={(match, query) => {
+                    selectFile(match.path);
+                    setRepositoryMatch({ match, query });
+                  }}
+                  onBrowseChange={setBrowsing}
+                />
+              ) : (
+                <ChangedFiles
+                  id="review-files"
+                  className={styles.files}
+                  navigation={
+                    filesCollapsed ? undefined : (
+                      <>
+                        {navigation}
+                        {local && (
+                          <div className={styles.localIdentity}>
+                            <StatusPill status="local" />
+                            <span className={styles.localBranch} title={pullRequest.headBranch}>
+                              {pullRequest.headBranch}
+                            </span>
+                          </div>
+                        )}
+                      </>
+                    )
+                  }
+                  files={listedFiles}
+                  groupSupport={groupSupport}
+                  tourPaths={tourPaths}
+                  supportOpen={supportOpen}
+                  onSupportOpenChange={setSupportOpen}
+                  totalFiles={changedFiles?.length}
+                  reviewStates={reviewStates}
+                  filter={fileFilter}
+                  onFilterChange={setFileFilter}
+                  searchQuery={fileSearch}
+                  onSearchChange={setFileSearch}
+                  searchMatches={search.matches}
+                  searching={search.searching}
+                  searchFailed={search.failed}
+                  searchSkipped={search.skipped}
+                  commits={commits.data}
+                  hasUncommitted={hasUncommitted}
+                  hasLastReview={baselineSha !== undefined}
+                  commitSha={view === 'all' ? undefined : view}
+                  onCommitChange={(sha) => setChosenView(sha ?? 'all')}
+                  loading={shown.isPending}
+                  error={shown.isError}
+                  selectedPath={selected?.path}
+                  onSelect={(path) => {
+                    changeTab('changes');
+                    selectTourFile(path);
+                  }}
+                  onBrowseChange={setBrowsing}
+                />
+              )}
+              {!filesCollapsed && (
+                <FileTreeResizeHandle
+                  width={filesWidth}
+                  onResize={setFilesWidth}
+                  onDraggingChange={setResizingFiles}
+                />
+              )}
+            </div>
+            <div className={styles.mainSlot}>
+              <TabPanel value="summary" className={styles.summaryPanel} keepMounted>
+                {!changesActive && (
+                  <header className={styles.summaryHeader}>
+                    {filesCollapsed && (
+                      <div className={styles.collapsedNavigation}>{navigation}</div>
+                    )}
+                    {filesCollapsed && filesToggle}
+                    <span className={styles.filename}>Pull request summary</span>
+                    {reviewActions}
+                  </header>
+                )}
+                {local ? (
+                  <LocalReviewSummary
+                    pullRequest={pullRequest}
+                    local={local}
+                    repository={label}
+                    roundNumber={round?.number}
+                    commits={commits.data}
+                  />
+                ) : (
+                  <ReviewSummary
+                    active={!changesActive}
+                    pullRequest={pullRequest}
+                    repository={label}
+                    roundNumber={round?.number}
+                    commits={commits.data}
+                  />
+                )}
+              </TabPanel>
+              <TabPanel value="changes" className={styles.changesPanel} keepMounted>
+                {openedChanges &&
+                  (nothingLeft ? (
+                    <Panel className={styles.nothingLeft}>
+                      <h2 className="title-2">No changes to review</h2>
+                      <p className={styles.message}>
+                        {pullRequest.headBranch} now matches {pullRequest.baseBranch}. New changes
+                        show up here on their own.
+                      </p>
+                      <div className={styles.nothingLeftActions}>
+                        <Button onClick={() => void navigate({ to: '/inbox' })}>
+                          Back to Inbox
+                        </Button>
+                        <Button variant="plain" onClick={() => setRemoveOpen(true)}>
+                          Remove from Inbox
+                        </Button>
+                      </div>
+                    </Panel>
+                  ) : tour.open && !tour.tour ? (
+                    <div className={styles.planning}>
+                      <div className={styles.headerActions}>
+                        {filesCollapsed && changesActive && (
+                          <div className={styles.collapsedNavigation}>{navigation}</div>
+                        )}
+                        {changesActive && reviewActions}
+                      </div>
+                      <TourPlanning state={tour} onRetry={startTour} onContinue={planTour} />
+                    </div>
+                  ) : (
+                    <Panel className={styles.diff} padding="sm" aria-labelledby="review-file-title">
+                      {filesCollapsed && changesActive && filesToggle}
+                      <header className={styles.diffHeader}>
+                        <div className={styles.diffTitleRow}>
+                          {filesCollapsed && changesActive && (
+                            <div className={styles.collapsedNavigation}>{navigation}</div>
+                          )}
+                          <h2 id="review-file-title" className={styles.filename}>
+                            {selected?.path ?? 'Diff'}
+                          </h2>
+                          {changesActive && reviewActions}
+                        </div>
+                        <div className={styles.diffActions}>
+                          <IconButton
+                            variant="plain"
+                            size="sm"
+                            icon={<ArrowLeft />}
+                            label="Previous file"
+                            shortcut={shortcut('previous')}
+                            disabled={!previousFile}
+                            onClick={() => previousFile && selectFile(previousFile.path)}
+                          />
+                          <IconButton
+                            variant="plain"
+                            size="sm"
+                            icon={<ArrowRight />}
+                            label="Next file"
+                            shortcut={shortcut('next')}
+                            disabled={!nextFile}
+                            onClick={() => nextFile && selectFile(nextFile.path)}
+                          />
+                          <IconButton
+                            className={styles.reviewAction}
+                            variant="plain"
+                            tone="success"
+                            size="sm"
+                            icon={<Check />}
+                            label={
+                              reviewState === 'approved' ? 'Remove file approval' : 'Approve file'
+                            }
+                            shortcut={shortcut('approve')}
+                            selected={reviewState === 'approved'}
+                            disabled={!selected || readOnlyView}
+                            onClick={() => toggleReviewState('approved')}
+                          />
+                          <IconButton
+                            className={styles.reviewAction}
+                            variant="plain"
+                            tone="warning"
+                            size="sm"
+                            icon={<Flag className={styles.flagIcon} />}
+                            label={reviewState === 'flagged' ? 'Remove file flag' : 'Flag file'}
+                            shortcut={shortcut('flag')}
+                            selected={reviewState === 'flagged'}
+                            disabled={!selected || readOnlyView}
+                            onClick={() => toggleReviewState('flagged')}
+                          />
+                          <IconButton
+                            variant="plain"
+                            size="sm"
+                            icon={zen ? <Minimize2 /> : <Maximize2 />}
+                            label={zen ? 'Exit Zen mode' : 'Enter Zen mode'}
+                            shortcut={shortcut('zen')}
+                            selected={zen}
+                            onClick={toggleZen}
+                          />
+                          <ToggleGroup
+                            aria-label="Diff layout"
+                            size="sm"
+                            options={modeOptions.map((option) => ({
+                              ...option,
+                              disabled: unifiedOnly && option.value === 'split',
+                            }))}
+                            value={effectiveMode}
+                            onValueChange={changeMode}
+                          />
+                        </div>
+                      </header>
+                      <div
+                        className={cx(
+                          styles.diffContent,
+                          tourStop && styles.tourContent,
+                          tourStop && tourLayout === 'split' && styles.tourSplit,
+                        )}
+                      >
+                        {tourStop && (
+                          <TourGuide
+                            state={tour}
+                            layout={tourLayout}
+                            atStop={selected?.path === tourStop.file && !readOnlyView}
+                            onStep={stepTour}
+                          />
+                        )}
+                        <div className={styles.diffBody}>
+                          {collapsedReason && selected ? (
+                            <div className={styles.collapsed}>
+                              <p className={styles.message}>
+                                {collapsedReason === 'generated'
+                                  ? 'This file looks generated, so its diff is collapsed.'
+                                  : 'This diff is large, so it is collapsed.'}
+                              </p>
+                              <Button
+                                size="sm"
+                                onClick={() =>
+                                  setExpandedPaths((paths) => new Set(paths).add(selected.path))
+                                }
+                              >
+                                Show diff
+                              </Button>
+                            </div>
+                          ) : diffMessage ? (
+                            <p className={styles.message}>{diffMessage}</p>
+                          ) : (
+                            selected &&
+                            diff.data &&
+                            (diff.data.images ? (
+                              <ImageDiff
+                                path={selected.path}
+                                original={diff.data.images.original}
+                                modified={diff.data.images.modified}
+                              />
+                            ) : (
+                              <DiffViewer
+                                ref={diffViewer}
+                                onSelectLines={!zen && !tour.open ? openAgentForLines : undefined}
+                                agentRange={
+                                  agentOpen && !agentHidden && matchesReference
+                                    ? reference
+                                    : undefined
+                                }
+                                tourRange={
+                                  tourStop && selected.path === tourStop.file && !readOnlyView
+                                    ? {
+                                        start: tourStop.start,
+                                        end: tourStop.end,
+                                        side:
+                                          selected.status === 'removed' ? 'original' : 'modified',
+                                        visit: tourVisit,
+                                      }
+                                    : undefined
+                                }
+                                fontSize={settings?.diffFontSize}
+                                wordWrap={settings?.diffWordWrap}
+                                path={selected.path}
+                                previousPath={selected.previousPath}
+                                original={diff.data.original}
+                                modified={diff.data.modified}
+                                mode={effectiveMode}
+                                initialScrollTop={initialScrollTop}
+                                onScrollChange={(scrollTop) =>
+                                  saveSession({ selectedPath: selected.path, scrollTop })
+                                }
+                                searchQuery={
+                                  browsing ? (openMatch?.query ?? '') : fileSearch.trim()
+                                }
+                                searchMatch={
+                                  browsing
+                                    ? openMatchInFile
+                                    : selected
+                                      ? search.matches.get(selected.path)
+                                      : undefined
+                                }
+                                threads={
+                                  readOnlyView
+                                    ? undefined
+                                    : {
+                                        items:
+                                          reviewThreads.data?.filter(
+                                            (thread) => thread.path === selected.path,
+                                          ) ?? [],
+                                        actions: {
+                                          onReply: (threadId, body) =>
+                                            threadActions.reply
+                                              .mutateAsync({ threadId, body })
+                                              .catch(() => unreachable),
+                                          onSetResolved: (threadId, resolved) =>
+                                            threadActions.setResolved
+                                              .mutateAsync({ threadId, resolved })
+                                              .catch(() => unreachable),
+                                        },
+                                      }
+                                }
+                                drafts={
+                                  readOnlyView
+                                    ? undefined
+                                    : {
+                                        items:
+                                          currentDrafts?.filter(
+                                            (draft) => draft.path === selected.path,
+                                          ) ?? [],
+                                        hunks: selected.hunks,
+                                        author: reviewer
+                                          ? { name: reviewer.login, avatarUrl: reviewer.avatarUrl }
+                                          : { name: 'You' },
+                                        composer:
+                                          composer?.path === selected.path ? composer : undefined,
+                                        onComposerChange: (next) => {
+                                          if (next && agentOpen) setAgentOpen(false);
+                                          changeComposer(next);
+                                        },
+                                        onSave: () => saveComposer(),
+                                        saving:
+                                          reviewDrafts.create.isPending ||
+                                          reviewDrafts.update.isPending,
+                                        saveFailed:
+                                          reviewDrafts.create.isError ||
+                                          reviewDrafts.update.isError,
+                                        onDelete: (id) => reviewDrafts.remove.mutate(id),
+                                        deletingId: reviewDrafts.remove.isPending
+                                          ? reviewDrafts.remove.variables
+                                          : undefined,
+                                      }
+                                }
+                              />
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    </Panel>
+                  ))}
+              </TabPanel>
+            </div>
+          </div>
+          <ReviewAgentPopup
+            open={agentOpen}
+            onOpenChange={setAgentOpen}
+            hidden={agentHidden}
+            pullRequestLabel={
+              local ? `${label} ${pullRequest.headBranch}` : pullRequestLabel(pullRequest, label)
             }
+            local={local !== undefined}
+            context={
+              files.data && {
+                pullRequestId,
+                headSha: files.data.headSha,
+                mergeBase: files.data.mergeBase,
+                ...(changesActive &&
+                  selected && { path: selected.path, previousPath: selected.previousPath }),
+              }
+            }
+            reference={reference}
+            onComment={canCommentOnReference ? commentOnReference : undefined}
+            task={agentTask}
+            agentsLoading={agentsLoading}
+            agentsError={agentsError}
+            findings={findings}
+            findingsLoading={reviewFindings.findings.isPending}
+            findingsError={reviewFindings.findings.isError}
+            onOpenFinding={openFinding}
           />
         </>
       )}
-      <TabPanel value="changes" className={styles.changesPanel} keepMounted>
-        {openedChanges &&
-          (nothingLeft ? (
-            <Panel className={styles.nothingLeft}>
-              <h2 className="title-2">No changes to review</h2>
-              <p className={styles.message}>
-                {pullRequest.headBranch} now matches {pullRequest.baseBranch}. New changes show up
-                here on their own.
-              </p>
-              <div className={styles.nothingLeftActions}>
-                <Button onClick={() => void navigate({ to: '/inbox' })}>Back to Inbox</Button>
-                <Button variant="plain" onClick={() => setRemoveOpen(true)}>
-                  Remove from Inbox
-                </Button>
-              </div>
-            </Panel>
-          ) : tour.open && !tour.tour ? (
-            <TourPlanning state={tour} onRetry={startTour} onContinue={planTour} />
-          ) : (
-            <div
-              className={cx(
-                styles.workspace,
-                resizingFiles && styles.resizing,
-                filesCollapsed && styles.filesCollapsed,
-              )}
-              style={{ '--files-width': `${filesWidth}px` } as CSSProperties}
-            >
-              <div
-                className={styles.filesSlot}
-                inert={filesCollapsed}
-                aria-hidden={filesCollapsed || undefined}
-              >
-                {!filesCollapsed && filesToggle}
-                {browsing ? (
-                  <RepositoryFiles
-                    id="review-files"
-                    className={styles.files}
-                    paths={repositoryFiles.data?.paths}
-                    truncated={repositoryFiles.data?.truncated ?? false}
-                    error={repositoryFiles.isError}
-                    selectedPath={selected?.path}
-                    onSelect={selectFile}
-                    pullRequestId={pullRequestId}
-                    headSha={files.data?.headSha}
-                    selectedMatch={openMatch?.match}
-                    onSelectMatch={(match, query) => {
-                      selectFile(match.path);
-                      setRepositoryMatch({ match, query });
-                    }}
-                    onBrowseChange={setBrowsing}
-                  />
-                ) : (
-                  <ChangedFiles
-                    id="review-files"
-                    className={styles.files}
-                    files={listedFiles}
-                    groupSupport={groupSupport}
-                    tourPaths={tourPaths}
-                    supportOpen={supportOpen}
-                    onSupportOpenChange={setSupportOpen}
-                    totalFiles={changedFiles?.length}
-                    reviewStates={reviewStates}
-                    filter={fileFilter}
-                    onFilterChange={setFileFilter}
-                    searchQuery={fileSearch}
-                    onSearchChange={setFileSearch}
-                    searchMatches={search.matches}
-                    searching={search.searching}
-                    searchFailed={search.failed}
-                    searchSkipped={search.skipped}
-                    commits={commits.data}
-                    hasUncommitted={hasUncommitted}
-                    hasLastReview={baselineSha !== undefined}
-                    commitSha={view === 'all' ? undefined : view}
-                    onCommitChange={(sha) => setChosenView(sha ?? 'all')}
-                    loading={shown.isPending}
-                    error={shown.isError}
-                    selectedPath={selected?.path}
-                    onSelect={selectTourFile}
-                    onBrowseChange={setBrowsing}
-                  />
-                )}
-                {!filesCollapsed && (
-                  <FileTreeResizeHandle
-                    width={filesWidth}
-                    onResize={setFilesWidth}
-                    onDraggingChange={setResizingFiles}
-                  />
-                )}
-              </div>
-              <Panel className={styles.diff} padding="sm" aria-labelledby="review-file-title">
-                {filesCollapsed && filesToggle}
-                <header
-                  className={styles.diffHeader}
-                  style={{ gridTemplateColumns: `${lineNumberOffset}px minmax(0, 1fr) auto` }}
-                >
-                  <h2 id="review-file-title" className={styles.filename}>
-                    {selected?.path ?? 'Diff'}
-                  </h2>
-                  <div className={styles.diffActions}>
-                    <IconButton
-                      variant="plain"
-                      size="sm"
-                      icon={<ArrowLeft />}
-                      label="Previous file"
-                      shortcut={shortcut('previous')}
-                      disabled={!previousFile}
-                      onClick={() => previousFile && selectFile(previousFile.path)}
-                    />
-                    <IconButton
-                      variant="plain"
-                      size="sm"
-                      icon={<ArrowRight />}
-                      label="Next file"
-                      shortcut={shortcut('next')}
-                      disabled={!nextFile}
-                      onClick={() => nextFile && selectFile(nextFile.path)}
-                    />
-                    <IconButton
-                      className={styles.reviewAction}
-                      variant="plain"
-                      tone="success"
-                      size="sm"
-                      icon={<Check />}
-                      label={reviewState === 'approved' ? 'Remove file approval' : 'Approve file'}
-                      shortcut={shortcut('approve')}
-                      selected={reviewState === 'approved'}
-                      disabled={!selected || readOnlyView}
-                      onClick={() => toggleReviewState('approved')}
-                    />
-                    <IconButton
-                      className={styles.reviewAction}
-                      variant="plain"
-                      tone="warning"
-                      size="sm"
-                      icon={<Flag className={styles.flagIcon} />}
-                      label={reviewState === 'flagged' ? 'Remove file flag' : 'Flag file'}
-                      shortcut={shortcut('flag')}
-                      selected={reviewState === 'flagged'}
-                      disabled={!selected || readOnlyView}
-                      onClick={() => toggleReviewState('flagged')}
-                    />
-                    <IconButton
-                      variant="plain"
-                      size="sm"
-                      icon={zen ? <Minimize2 /> : <Maximize2 />}
-                      label={zen ? 'Exit Zen mode' : 'Enter Zen mode'}
-                      shortcut={shortcut('zen')}
-                      selected={zen}
-                      onClick={toggleZen}
-                    />
-                    <ToggleGroup
-                      aria-label="Diff layout"
-                      size="sm"
-                      options={modeOptions.map((option) => ({
-                        ...option,
-                        disabled: unifiedOnly && option.value === 'split',
-                      }))}
-                      value={effectiveMode}
-                      onValueChange={changeMode}
-                    />
-                  </div>
-                </header>
-                <div
-                  className={cx(
-                    styles.diffContent,
-                    tourStop && styles.tourContent,
-                    tourStop && tourLayout === 'split' && styles.tourSplit,
-                  )}
-                >
-                  {tourStop && (
-                    <TourGuide
-                      state={tour}
-                      layout={tourLayout}
-                      atStop={selected?.path === tourStop.file && !readOnlyView}
-                      onStep={stepTour}
-                    />
-                  )}
-                  <div className={styles.diffBody}>
-                    {collapsedReason && selected ? (
-                      <div className={styles.collapsed}>
-                        <p className={styles.message}>
-                          {collapsedReason === 'generated'
-                            ? 'This file looks generated, so its diff is collapsed.'
-                            : 'This diff is large, so it is collapsed.'}
-                        </p>
-                        <Button
-                          size="sm"
-                          onClick={() =>
-                            setExpandedPaths((paths) => new Set(paths).add(selected.path))
-                          }
-                        >
-                          Show diff
-                        </Button>
-                      </div>
-                    ) : diffMessage ? (
-                      <p className={styles.message}>{diffMessage}</p>
-                    ) : (
-                      selected &&
-                      diff.data &&
-                      (diff.data.images ? (
-                        <ImageDiff
-                          path={selected.path}
-                          original={diff.data.images.original}
-                          modified={diff.data.images.modified}
-                        />
-                      ) : (
-                        <DiffViewer
-                          ref={diffViewer}
-                          onSelectLines={!zen && !tour.open ? openAgentForLines : undefined}
-                          agentRange={
-                            agentOpen && !agentHidden && matchesReference ? reference : undefined
-                          }
-                          tourRange={
-                            tourStop && selected.path === tourStop.file && !readOnlyView
-                              ? {
-                                  start: tourStop.start,
-                                  end: tourStop.end,
-                                  side: selected.status === 'removed' ? 'original' : 'modified',
-                                  visit: tourVisit,
-                                }
-                              : undefined
-                          }
-                          fontSize={settings?.diffFontSize}
-                          wordWrap={settings?.diffWordWrap}
-                          path={selected.path}
-                          previousPath={selected.previousPath}
-                          original={diff.data.original}
-                          modified={diff.data.modified}
-                          mode={effectiveMode}
-                          onLineNumberOffsetChange={setLineNumberOffset}
-                          initialScrollTop={initialScrollTop}
-                          onScrollChange={(scrollTop) =>
-                            saveSession({ selectedPath: selected.path, scrollTop })
-                          }
-                          searchQuery={browsing ? (openMatch?.query ?? '') : fileSearch.trim()}
-                          searchMatch={
-                            browsing
-                              ? openMatchInFile
-                              : selected
-                                ? search.matches.get(selected.path)
-                                : undefined
-                          }
-                          threads={
-                            readOnlyView
-                              ? undefined
-                              : {
-                                  items:
-                                    reviewThreads.data?.filter(
-                                      (thread) => thread.path === selected.path,
-                                    ) ?? [],
-                                  actions: {
-                                    onReply: (threadId, body) =>
-                                      threadActions.reply
-                                        .mutateAsync({ threadId, body })
-                                        .catch(() => unreachable),
-                                    onSetResolved: (threadId, resolved) =>
-                                      threadActions.setResolved
-                                        .mutateAsync({ threadId, resolved })
-                                        .catch(() => unreachable),
-                                  },
-                                }
-                          }
-                          drafts={
-                            readOnlyView
-                              ? undefined
-                              : {
-                                  items:
-                                    currentDrafts?.filter(
-                                      (draft) => draft.path === selected.path,
-                                    ) ?? [],
-                                  hunks: selected.hunks,
-                                  author: reviewer
-                                    ? { name: reviewer.login, avatarUrl: reviewer.avatarUrl }
-                                    : { name: 'You' },
-                                  composer: composer?.path === selected.path ? composer : undefined,
-                                  onComposerChange: (next) => {
-                                    if (next && agentOpen) setAgentOpen(false);
-                                    changeComposer(next);
-                                  },
-                                  onSave: () => saveComposer(),
-                                  saving:
-                                    reviewDrafts.create.isPending || reviewDrafts.update.isPending,
-                                  saveFailed:
-                                    reviewDrafts.create.isError || reviewDrafts.update.isError,
-                                  onDelete: (id) => reviewDrafts.remove.mutate(id),
-                                  deletingId: reviewDrafts.remove.isPending
-                                    ? reviewDrafts.remove.variables
-                                    : undefined,
-                                }
-                          }
-                        />
-                      ))
-                    )}
-                  </div>
-                </div>
-              </Panel>
-            </div>
-          ))}
-      </TabPanel>
-      <ReviewAgentPopup
-        open={agentOpen}
-        onOpenChange={setAgentOpen}
-        hidden={agentHidden}
-        pullRequestLabel={
-          local ? `${label} ${pullRequest.headBranch}` : pullRequestLabel(pullRequest, label)
-        }
-        local={local !== undefined}
-        context={
-          files.data && {
-            pullRequestId,
-            headSha: files.data.headSha,
-            mergeBase: files.data.mergeBase,
-            ...(changesActive &&
-              selected && { path: selected.path, previousPath: selected.previousPath }),
-          }
-        }
-        reference={reference}
-        onComment={canCommentOnReference ? commentOnReference : undefined}
-        task={agentTask}
-        agentsLoading={agentsLoading}
-        agentsError={agentsError}
-        findings={findings}
-        findingsLoading={reviewFindings.findings.isPending}
-        findingsError={reviewFindings.findings.isError}
-        onOpenFinding={openFinding}
-      />
     </Tabs>
   );
 }

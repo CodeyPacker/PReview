@@ -11,6 +11,7 @@ export interface PanelProps extends Omit<HTMLAttributes<HTMLElement>, 'title'> {
   variant?: 'glass' | 'solid' | 'raised' | 'sunken';
   padding?: 'none' | 'sm' | 'md' | 'lg';
   title?: ReactNode;
+  beforeHeader?: ReactNode;
   // Heading level for the title.
   titleAs?: 'h2' | 'h3';
   icon?: ReactNode;
@@ -31,6 +32,7 @@ export function Panel({
   variant = 'glass',
   padding = 'md',
   title,
+  beforeHeader,
   titleAs: Heading = 'h2',
   icon,
   count,
@@ -46,6 +48,7 @@ export function Panel({
       aria-labelledby={title ? titleId : rest['aria-labelledby']}
       className={cx(styles.panel, styles[variant], paddingClass[padding], className)}
     >
+      {beforeHeader}
       {title && (
         <header className={styles.header}>
           {icon && <span className={styles.icon}>{icon}</span>}

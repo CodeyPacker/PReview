@@ -1,3 +1,4 @@
+import { Archive, ArchiveRestore } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import type { PullRequestFile } from '../../shared/contracts/pull-request-files.ts';
@@ -33,6 +34,9 @@ export interface PullRequestSummaryProps {
   onOpenReview: () => void;
   // Set only when you can close it from here, which is when you wrote it.
   onClose: (() => void) | undefined;
+  onDismissChange?: () => void;
+  dismissed?: boolean;
+  dismissing?: boolean;
   // Takes a local review out of the Inbox.
   onRemove: () => void;
 }
@@ -44,6 +48,9 @@ export function PullRequestSummary({
   agentTask,
   onOpenReview,
   onClose,
+  onDismissChange,
+  dismissed = false,
+  dismissing = false,
   onRemove,
 }: PullRequestSummaryProps) {
   if (!pullRequest) {
@@ -93,6 +100,20 @@ export function PullRequestSummary({
           <Button variant="primary" onClick={onOpenReview}>
             Open Review
           </Button>
+          {onDismissChange && (
+            <Button
+              iconStart={dismissed ? <ArchiveRestore aria-hidden /> : <Archive aria-hidden />}
+              onClick={onDismissChange}
+              disabled={dismissing}
+              title={
+                dismissed
+                  ? 'Return this PR to your Inbox'
+                  : 'Hide from your Inbox. The PR stays open on GitHub.'
+              }
+            >
+              {dismissed ? 'Restore to Inbox' : 'Dismiss'}
+            </Button>
+          )}
           {onClose && (
             <Button variant="destructive" onClick={onClose}>
               Close

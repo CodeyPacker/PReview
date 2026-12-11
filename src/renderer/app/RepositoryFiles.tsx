@@ -1,5 +1,5 @@
 import { FolderTree } from 'lucide-react';
-import { useDeferredValue, useState } from 'react';
+import { useDeferredValue, useState, type ReactNode } from 'react';
 import type { RepositorySearchMatch } from '../../shared/contracts/repository-search.ts';
 import { useRepositorySearch } from '../hooks/useRepositorySearch.ts';
 import { FileTree } from '../components/FileTree/FileTree.tsx';
@@ -13,6 +13,7 @@ import styles from './RepositoryFiles.module.css';
 export interface RepositoryFilesProps {
   id?: string;
   className?: string;
+  navigation?: ReactNode;
   pullRequestId: number;
   // The commit the files are read at. Undefined while it loads.
   headSha: string | undefined;
@@ -34,6 +35,7 @@ export interface RepositoryFilesProps {
 export function RepositoryFiles({
   id,
   className,
+  navigation,
   pullRequestId,
   headSha,
   paths,
@@ -55,6 +57,7 @@ export function RepositoryFiles({
     <Panel
       id={id}
       className={className}
+      beforeHeader={navigation}
       title="Repository files"
       icon={<FolderTree aria-hidden />}
       count={paths?.length}

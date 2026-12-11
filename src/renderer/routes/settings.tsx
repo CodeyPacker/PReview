@@ -46,7 +46,7 @@ const leaders: { value: ReviewLeader; label: string }[] = [
 
 const startupScreens: { value: StartupScreen; label: string }[] = [
   { value: 'last-review', label: 'Last review' },
-  { value: 'dashboard', label: 'Dashboard' },
+  { value: 'dashboard', label: 'Overview' },
   { value: 'inbox', label: 'Inbox' },
 ];
 

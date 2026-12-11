@@ -3,27 +3,27 @@
 .page {
   display: grid;
   align-content: start;
-  gap: var(--space-16);
+  gap: var(--layout-gap);
   max-width: 1280px;
 }
 
 .top {
   display: grid;
   grid-template-columns: minmax(0, 300px) minmax(0, 1fr) minmax(0, 300px);
-  gap: var(--space-16);
+  gap: var(--layout-gap);
 }
 
 .bottom {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 300px);
-  gap: var(--space-16);
+  gap: var(--layout-gap);
 }
 
 .roster {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
   justify-items: center;
-  gap: var(--space-12);
+  gap: var(--layout-gap);
 }
 
 .detail {
@@ -71,7 +71,7 @@
 .outfits {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
-  gap: var(--space-8);
+  gap: var(--layout-gap);
 }
 
 .next {
