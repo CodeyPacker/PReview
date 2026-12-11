@@ -240,7 +240,8 @@ test('keeps a saved setting after a restart', async () => {
   let app = await launch();
   let page = await app.firstWindow();
   expect(await page.evaluate(() => window.preview.settings.getAll())).toEqual({
-    startupScreen: 'last-review',
+    startupScreen: 'inbox',
+    dismissedPullRequestUrls: [],
     launchAtLogin: false,
     autoCheckUpdates: true,
     keepRunningOnClose: true,
@@ -275,7 +276,8 @@ test('keeps a saved setting after a restart', async () => {
   app = await launch();
   page = await app.firstWindow();
   expect(await page.evaluate(() => window.preview.settings.getAll())).toEqual({
-    startupScreen: 'last-review',
+    startupScreen: 'inbox',
+    dismissedPullRequestUrls: [],
     launchAtLogin: false,
     autoCheckUpdates: true,
     keepRunningOnClose: true,
@@ -317,7 +319,8 @@ test('rejects an invalid setting', async () => {
     ),
   ).rejects.toThrow('settings.update: invalid input');
   expect(await page.evaluate(() => window.preview.settings.getAll())).toEqual({
-    startupScreen: 'last-review',
+    startupScreen: 'inbox',
+    dismissedPullRequestUrls: [],
     launchAtLogin: false,
     autoCheckUpdates: true,
     keepRunningOnClose: true,
@@ -523,20 +526,20 @@ test('reloads the window after a crash, and asks before reloading a second time'
         // A read that lands while the page reloads fails, and the poll tries again.
         return contents
           .executeJavaScript(
-            `({ heading: document.querySelector('h2')?.textContent, dialog: !!document.querySelector('[role=dialog]') })`,
+            `({ heading: document.querySelector('h1')?.textContent, dialog: !!document.querySelector('[role=dialog]') })`,
           )
           .catch(() => null) as Promise<{ heading?: string; dialog: boolean } | null>;
       });
     // The dismissed GitHub prompt was saved, so it stays closed.
-    const dashboard = { heading: 'Your Progress', dialog: false };
+    const inbox = { heading: 'Inbox', dialog: false };
 
     await crash();
-    await expect.poll(shown).toEqual(dashboard);
+    await expect.poll(shown).toEqual(inbox);
     expect(await crashPrompts()).toEqual([]);
 
     await crash();
     await expect.poll(crashPrompts).toEqual(['PReview keeps crashing']);
-    await expect.poll(shown).toEqual(dashboard);
+    await expect.poll(shown).toEqual(inbox);
   } finally {
     await app.close();
   }
@@ -714,6 +717,7 @@ test('opens global search with the keyboard and navigates to a matching pull req
     await page.keyboard.press('ControlOrMeta+k');
     const dialog = page.getByRole('dialog', { name: 'Search pull requests' });
     await dialog.getByRole('searchbox').fill('login');
+    await expect(dialog.getByRole('link', { name: /Searchable login change/ })).toBeVisible();
     await page.keyboard.press('ArrowDown');
     await expect(dialog.getByRole('link', { name: /Searchable login change/ })).toBeFocused();
     await page.keyboard.press('Enter');
@@ -1204,20 +1208,19 @@ test('keeps split view at window size and toggles review panels independently', 
       .poll(() => original.evaluate((el) => el.getBoundingClientRect().width))
       .toBeGreaterThan(100);
 
-    // The heading stays aligned, and the open tab is inside the files panel.
+    // The title aligns with the panel padding, and the open tab stays inside the files panel.
     await expect
-      .poll(async () => {
-        const heading = await page.locator('#review-file-title').boundingBox();
-        const numberX = await original
-          .locator('.line-numbers')
-          .first()
-          .evaluate((el) => {
-            const range = document.createRange();
-            range.selectNodeContents(el);
-            return range.getBoundingClientRect().x;
-          });
-        return Math.abs((heading?.x ?? 0) - numberX);
-      })
+      .poll(() =>
+        page.locator('#review-file-title').evaluate((heading) => {
+          const panel = heading.closest('section')!;
+          const style = getComputedStyle(panel);
+          const contentX =
+            panel.getBoundingClientRect().x +
+            parseFloat(style.borderLeftWidth) +
+            parseFloat(style.paddingLeft);
+          return Math.abs(heading.getBoundingClientRect().x - contentX);
+        }),
+      )
       .toBeLessThan(1);
     await expect
       .poll(async () => {
