@@ -1,6 +1,16 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { Popover } from '@base-ui/react/popover';
-import { ArrowUp, MessagesSquare, Minus, Plus } from 'lucide-react';
-import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
+import { ArrowUp, Grip, GripHorizontal, MessagesSquare, Minus, Plus } from 'lucide-react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+  type PointerEvent,
+  type KeyboardEvent,
+} from 'react';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import {
   findingCategoryLabels,
@@ -18,10 +28,21 @@ import { Tabs, TabPanel } from '../components/Tabs/Tabs.tsx';
 import { ToggleGroup } from '../components/ToggleGroup/ToggleGroup.tsx';
 import { AgentActivity } from './AgentActivity.tsx';
 import styles from './ReviewAgentPopup.module.css';
+import {
+  agentSizeKey,
+  clampAgentBox,
+  defaultAgentSize,
+  placeReviewAgent,
+  resizeReviewAgent,
+  type AgentBox,
+  type SelectionBounds,
+} from '../lib/reviewAgentPosition.ts';
 
 type PopupTab = 'agent' | 'findings';
 
 interface ReviewAgentPopupProps {
+  inline?: boolean;
+  selectionAnchor?: SelectionBounds;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   hidden: boolean;
@@ -41,6 +62,8 @@ interface ReviewAgentPopupProps {
 }
 
 export function ReviewAgentPopup({
+  inline = false,
+  selectionAnchor,
   open,
   onOpenChange,
   hidden,
@@ -67,6 +90,119 @@ export function ReviewAgentPopup({
   const openingComment = useRef(false);
   const pendingComment = useRef<(() => void) | null>(null);
   const visible = open && !hidden;
+
+  const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
+  const [box, setBox] = useState<AgentBox>(() => {
+    let size = defaultAgentSize;
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(agentSizeKey) ?? 'null');
+      if (
+        saved &&
+        typeof saved === 'object' &&
+        'width' in saved &&
+        'height' in saved &&
+        typeof saved.width === 'number' &&
+        Number.isFinite(saved.width) &&
+        typeof saved.height === 'number' &&
+        Number.isFinite(saved.height)
+      )
+        size = { width: saved.width, height: saved.height };
+    } catch {
+      /* Storage can be unavailable. The popup still works. */
+    }
+    return placeReviewAgent(undefined, size, viewport());
+  });
+  const popup = useRef<HTMLDivElement>(null);
+  const gesture = useRef<{ mode: 'move' | 'resize'; x: number; y: number; box: AgentBox } | null>(
+    null,
+  );
+  const [moving, setMoving] = useState(false);
+  const [placement, setPlacement] = useState({ visible, selectionAnchor });
+  if (placement.visible !== visible || placement.selectionAnchor !== selectionAnchor) {
+    setPlacement({ visible, selectionAnchor });
+    if (visible) setBox((current) => placeReviewAgent(selectionAnchor, current, viewport()));
+  }
+  useEffect(() => {
+    const fit = () => setBox((current) => clampAgentBox(current, viewport()));
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
+  const anchor = useMemo(
+    () => ({
+      getBoundingClientRect: () => DOMRect.fromRect({ x: box.x, y: box.y, width: 0, height: 0 }),
+    }),
+    [box.x, box.y],
+  );
+  function rememberSize(next: AgentBox) {
+    try {
+      localStorage.setItem(
+        agentSizeKey,
+        JSON.stringify({ width: next.width, height: next.height }),
+      );
+    } catch {
+      /* Optional preference. */
+    }
+  }
+  function begin(event: PointerEvent<HTMLElement>, mode: 'move' | 'resize') {
+    if (event.button !== 0) return;
+    if (
+      mode === 'move' &&
+      event.target instanceof Element &&
+      event.target.closest('button:not([data-agent-move])')
+    )
+      return;
+    event.preventDefault();
+    const bounds = popup.current?.getBoundingClientRect();
+    if (!bounds) return;
+    gesture.current = {
+      mode,
+      x: event.clientX,
+      y: event.clientY,
+      box: { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height },
+    };
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setMoving(true);
+  }
+  function move(event: PointerEvent<HTMLElement>) {
+    const start = gesture.current;
+    if (!start) return;
+    const dx = event.clientX - start.x,
+      dy = event.clientY - start.y;
+    setBox(
+      start.mode === 'move'
+        ? clampAgentBox({ ...start.box, x: start.box.x + dx, y: start.box.y + dy }, viewport())
+        : resizeReviewAgent(
+            start.box,
+            { width: start.box.width + dx, height: start.box.height + dy },
+            viewport(),
+          ),
+    );
+  }
+  function end() {
+    if (gesture.current?.mode === 'resize') {
+      const bounds = popup.current?.getBoundingClientRect();
+      if (bounds)
+        rememberSize({ x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+    }
+    gesture.current = null;
+    setMoving(false);
+  }
+  function adjust(event: KeyboardEvent<HTMLButtonElement>, mode: 'move' | 'resize') {
+    if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const step = event.shiftKey ? 40 : 10;
+    const dx = event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0;
+    const dy = event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0;
+    const next =
+      event.key === 'Home'
+        ? clampAgentBox({ ...box, ...defaultAgentSize }, viewport())
+        : mode === 'move'
+          ? clampAgentBox({ ...box, x: box.x + dx, y: box.y + dy }, viewport())
+          : resizeReviewAgent(box, { width: box.width + dx, height: box.height + dy }, viewport());
+    setBox(next);
+    if (mode === 'resize') rememberSize(next);
+  }
 
   // A new selection can arrive while the popup is already open.
   useEffect(() => {
@@ -107,8 +243,9 @@ export function ReviewAgentPopup({
       <Popover.Trigger
         render={
           <Button
-            className={styles.launcher}
-            variant="primary"
+            className={inline ? styles.inlineLauncher : styles.launcher}
+            variant={inline ? 'plain' : 'primary'}
+            size={inline ? 'sm' : 'md'}
             iconStart={<MessagesSquare aria-hidden />}
             aria-label={label}
             hidden={hidden}
@@ -119,8 +256,20 @@ export function ReviewAgentPopup({
         }
       />
       <Popover.Portal keepMounted>
-        <Popover.Positioner className={styles.positioner} side="top" align="end" sideOffset={8}>
+        <Popover.Positioner
+          className={styles.positioner}
+          anchor={anchor}
+          positionMethod="fixed"
+          side="bottom"
+          align="start"
+          sideOffset={0}
+          collisionPadding={0}
+          collisionAvoidance={{ side: 'none', align: 'none' }}
+          data-moving={moving || undefined}
+        >
           <Popover.Popup
+            ref={popup}
+            style={{ width: box.width, height: box.height }}
             className={styles.popup}
             data-review-agent-popup
             initialFocus={view.tab === 'agent' ? input : undefined}
@@ -128,7 +277,25 @@ export function ReviewAgentPopup({
               !openingComment.current && !document.activeElement?.closest('[data-review-diff]')
             }
           >
-            <header className={styles.header}>
+            <header
+              className={styles.header}
+              onPointerDown={(event) => begin(event, 'move')}
+              onPointerMove={move}
+              onPointerUp={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onLostPointerCapture={end}
+            >
+              <IconButton
+                className={styles.moveHandle}
+                data-agent-move
+                icon={<GripHorizontal aria-hidden />}
+                variant="plain"
+                label="Move review agent"
+                title="Drag the header to move. Arrow keys also move the window."
+                onKeyDown={(event) => adjust(event, 'move')}
+              />
               <span className={styles.icon}>
                 <MessagesSquare aria-hidden />
               </span>
@@ -241,6 +408,21 @@ export function ReviewAgentPopup({
                 )}
               </TabPanel>
             </Tabs>
+            <IconButton
+              className={styles.resizeHandle}
+              icon={<Grip aria-hidden />}
+              variant="plain"
+              label="Resize review agent"
+              title="Drag to resize. Arrow keys resize, Home resets the size."
+              onPointerDown={(event) => begin(event, 'resize')}
+              onPointerMove={move}
+              onPointerUp={(event) => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId))
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+              }}
+              onLostPointerCapture={end}
+              onKeyDown={(event) => adjust(event, 'resize')}
+            />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -277,6 +459,7 @@ function ReviewLineQuestion({
     if (messages.length) bottom.current?.scrollIntoView({ block: 'nearest' });
   }, [messages]);
 
+  const queryClient = useQueryClient();
   async function ask(event: FormEvent) {
     event.preventDefault();
     const text = question.trim();
@@ -289,6 +472,7 @@ function ReviewLineQuestion({
         question: text,
         history: messages.slice(-4),
       });
+      void queryClient.invalidateQueries({ queryKey: ['progression'] });
       setMessages((previous) => [...previous, { question: text, answer }]);
       setQuestion('');
     } catch (cause) {

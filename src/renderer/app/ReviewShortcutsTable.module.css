@@ -27,3 +27,9 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.conflict {
+  display: block;
+  color: var(--warning);
+  font: 400 var(--text-sm) / 16px var(--font-sans);
+}

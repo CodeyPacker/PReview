@@ -93,3 +93,29 @@ it('answers general PR questions with the description and code from the displaye
   expect(run.mock.calls[0]?.[0]).toContain('export const login = true;');
   expect(files.getDiff).toHaveBeenCalledWith(1, 'abcdef1', 'abcdef0', 'a.ts', null);
 });
+
+it('awards only after a valid answer, never after failed or invalid responses', async () => {
+  const files = {
+    list: vi.fn(),
+    getDescription: vi.fn(),
+    getDiff: vi
+      .fn()
+      .mockResolvedValue({
+        original: 'one\ntwo\nthree',
+        modified: 'one\ntwo\nthree',
+        unavailable: null,
+      }),
+  };
+  const answered = vi.fn();
+  await expect(
+    askReviewQuestion(files, vi.fn().mockRejectedValue(new Error('offline')), input, answered),
+  ).rejects.toThrow('offline');
+  await expect(
+    askReviewQuestion(files, vi.fn().mockResolvedValue({ answer: '' }), input, answered),
+  ).rejects.toThrow();
+  expect(answered).not.toHaveBeenCalled();
+  await expect(
+    askReviewQuestion(files, vi.fn().mockResolvedValue({ answer: 'Explanation' }), input, answered),
+  ).resolves.toBe('Explanation');
+  expect(answered).toHaveBeenCalledExactlyOnceWith(input);
+});

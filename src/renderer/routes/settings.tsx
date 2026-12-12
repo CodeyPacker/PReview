@@ -289,8 +289,9 @@ function SettingsPage() {
             </div>
             <p className={styles.description}>
               Hold the leader with a letter while reviewing. Click a shortcut to change its letter.
-              J and K scroll code from anywhere on the review screen. Shortcuts pause while typing
-              or using a dialog or menu.
+              J and K scroll the focused code pane or move through the focused file tree. Review
+              actions pause while typing or using a dialog or menu. Navigation shortcuts below take
+              precedence over custom bindings.
             </p>
             <ReviewShortcutsTable
               leader={leader}

@@ -26,6 +26,18 @@ describe('changeReviewKey', () => {
   it('leaves the keys alone when the action already has the letter', () => {
     expect(changeReviewKey(keys, 'zen', 'KeyZ').keys).toBe(keys);
   });
+  it('keeps the fixed navigation and repository search shortcuts available', () => {
+    expect(changeReviewKey(keys, 'zen', 'KeyD', 'Control').error).toContain(
+      'Reserved for review navigation',
+    );
+    expect(changeReviewKey(keys, 'zen', 'KeyU', 'Control').error).toContain(
+      'Reserved for review navigation',
+    );
+    expect(changeReviewKey(keys, 'flag', 'KeyF', 'Control+Shift').error).toContain(
+      'Reserved for repository file search',
+    );
+    expect(changeReviewKey(keys, 'zen', 'KeyD', 'Alt').keys?.zen).toBe('d');
+  });
   it('refuses anything but a letter', () => {
     expect(changeReviewKey(keys, 'zen', 'Digit1').error).toBe('Use a letter from A to Z.');
   });

@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent } from 'react';
 import type { ReviewAction, ReviewKeys, ReviewLeader } from '../../shared/contracts/settings.ts';
 import { matchesReviewLeader } from '../lib/reviewShortcuts.ts';
 
-export function isTypingOrInOverlay(target: EventTarget | null): boolean {
+export function isTypingOrInOverlay(target: EventTarget | null, allowTyping = false): boolean {
   if (target instanceof Element) {
     if (target.closest('[data-review-agent-popup]')) return true;
     const editable = target.closest(
@@ -13,7 +13,7 @@ export function isTypingOrInOverlay(target: EventTarget | null): boolean {
     const readOnlyInput =
       editable?.closest('[data-review-diff]') &&
       editable.matches('.native-edit-context, .inputarea');
-    if (editable && !readOnlyInput) return true;
+    if (editable && !readOnlyInput && !allowTyping) return true;
   }
   return [
     ...document.querySelectorAll(
@@ -72,7 +72,9 @@ export function useReviewShortcuts(
         !event.altKey &&
         !event.metaKey &&
         !event.shiftKey &&
-        (key === 'j' || key === 'k')
+        (key === 'j' || key === 'k') &&
+        event.target instanceof Element &&
+        event.target.closest('[data-review-diff]')
       ) {
         event.preventDefault();
         event.stopPropagation();
@@ -83,6 +85,21 @@ export function useReviewShortcuts(
         return;
       }
       if (scrollingKey) cancel();
+      // Fixed navigation motions take precedence over configurable review actions.
+      if (
+        event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey &&
+        !event.shiftKey &&
+        ['h', 'j', 'k', 'l', 'd', 'u'].includes(key)
+      )
+        return;
+      if (
+        event.code === 'KeyF' &&
+        event.shiftKey &&
+        (event.ctrlKey || event.metaKey || event.altKey)
+      )
+        return;
       if (!matchesReviewLeader(event, leader)) return;
       const chordKey = /^Key[A-Z]$/.test(event.code) ? event.code.slice(3).toLowerCase() : key;
       const action = (Object.keys(keys) as ReviewAction[]).find((name) => keys[name] === chordKey);
@@ -99,7 +116,12 @@ export function useReviewShortcuts(
       }
     };
     const onFocus = (event: FocusEvent) => {
-      if (isTypingOrInOverlay(event.target)) cancel();
+      if (
+        isTypingOrInOverlay(event.target) ||
+        !(event.target instanceof Element) ||
+        !event.target.closest('[data-review-diff]')
+      )
+        cancel();
     };
     const onVisibility = () => {
       if (document.hidden) cancel();

@@ -63,18 +63,22 @@ export async function mockIpc(
 }
 
 // File marks are kept in memory.
-export async function mockFileReviewMarks(app: ElectronApplication): Promise<void> {
-  await app.evaluate(({ ipcMain }) => {
+export async function mockFileReviewMarks(app: ElectronApplication, delayMs = 0): Promise<void> {
+  await app.evaluate(({ ipcMain }, delay) => {
+    Object.assign(globalThis, { fileReviewSaves: 0 });
     let marks: { path: string; state: string | null; blobSha: string }[] = [];
     ipcMain.removeHandler('fileReviewMarks.list');
     ipcMain.handle('fileReviewMarks.list', () => marks);
     ipcMain.removeHandler('fileReviewMarks.set');
-    ipcMain.handle('fileReviewMarks.set', (_event, mark: (typeof marks)[number]) => {
+    ipcMain.handle('fileReviewMarks.set', async (_event, mark: (typeof marks)[number]) => {
       marks = marks.filter((saved) => saved.path !== mark.path);
       if (mark.state) marks.push(mark);
-      return marks;
+      const saved = [...marks];
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      (globalThis as unknown as { fileReviewSaves: number }).fileReviewSaves += 1;
+      return saved;
     });
-  });
+  }, delayMs);
 }
 
 // Opens the review of the mocked pull request.

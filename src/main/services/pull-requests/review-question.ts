@@ -9,6 +9,17 @@ export async function askReviewQuestion(
   files: Pick<PullRequestFiles, 'getDiff' | 'list' | 'getDescription'>,
   run: (prompt: string, schema: typeof reviewAnswerSchema) => Promise<unknown>,
   input: AskReviewQuestion,
+  onAnswered?: (input: AskReviewQuestion) => void,
+): Promise<string> {
+  const answer = await answerReviewQuestion(files, run, input);
+  onAnswered?.(input);
+  return answer;
+}
+
+async function answerReviewQuestion(
+  files: Pick<PullRequestFiles, 'getDiff' | 'list' | 'getDescription'>,
+  run: (prompt: string, schema: typeof reviewAnswerSchema) => Promise<unknown>,
+  input: AskReviewQuestion,
 ): Promise<string> {
   if (!('side' in input)) {
     const changes = await files.list(input.pullRequestId);

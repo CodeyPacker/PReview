@@ -95,3 +95,66 @@
   color: var(--ink-secondary);
   font: 400 var(--text-sm) / 16px var(--font-mono);
 }
+
+/* Separate controls let a reviewer mark a file without changing the open diff. */
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-inline-start: var(--space-8);
+  border-radius: var(--radius-sm);
+  transition: background var(--duration-base) var(--ease-standard);
+}
+.row:hover {
+  background: var(--surface-hover);
+}
+.row .item {
+  min-width: 0;
+  padding-inline-start: var(--space-8);
+  background: transparent;
+}
+.row .item:hover {
+  background: transparent;
+}
+.row[data-review-state='approved'] .name {
+  color: var(--ink-secondary);
+}
+.reviewToggle {
+  border-radius: var(--radius-full);
+  background: transparent;
+  width: 18px;
+  height: 18px;
+  transition:
+    background var(--duration-base) var(--ease-standard),
+    border-color var(--duration-base) var(--ease-standard);
+}
+.reviewToggle[data-checked] {
+  background: color-mix(in srgb, var(--success) 10%, transparent);
+  border-color: var(--success);
+  color: var(--success);
+}
+.reviewToggle svg {
+  animation: reviewed var(--duration-base) var(--ease-standard);
+}
+.flag {
+  width: var(--icon-sm);
+  height: var(--icon-sm);
+  flex: none;
+  color: var(--warning);
+}
+@keyframes reviewed {
+  from {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reviewToggle svg {
+    animation: none;
+  }
+}

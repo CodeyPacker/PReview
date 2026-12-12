@@ -1,5 +1,5 @@
 import { FolderTree } from 'lucide-react';
-import { useDeferredValue, useState, type ReactNode } from 'react';
+import { useDeferredValue, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { RepositorySearchMatch } from '../../shared/contracts/repository-search.ts';
 import { useRepositorySearch } from '../hooks/useRepositorySearch.ts';
 import { FileTree } from '../components/FileTree/FileTree.tsx';
@@ -9,8 +9,11 @@ import { ToggleGroup } from '../components/ToggleGroup/ToggleGroup.tsx';
 import { FileListSwitch } from './FileListSwitch.tsx';
 import { RepositorySearchResults } from './RepositorySearchResults.tsx';
 import styles from './RepositoryFiles.module.css';
+import { matchesRepositoryFile } from '../lib/repositoryFileSearch.ts';
 
 export interface RepositoryFilesProps {
+  searchFocusRequest?: number;
+  treeFocusRequest?: number;
   id?: string;
   className?: string;
   navigation?: ReactNode;
@@ -33,6 +36,8 @@ export interface RepositoryFilesProps {
 
 // Every file of the repository at the pull request's head, to read the ones it doesn't change.
 export function RepositoryFiles({
+  searchFocusRequest = 0,
+  treeFocusRequest = 0,
   id,
   className,
   navigation,
@@ -49,8 +54,44 @@ export function RepositoryFiles({
 }: RepositoryFilesProps) {
   const [searchBy, setSearchBy] = useState<'names' | 'text'>('names');
   const [query, setQuery] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [requested, setRequested] = useState({ search: 0, tree: 0 });
+  if (requested.search !== searchFocusRequest || requested.tree !== treeFocusRequest) {
+    setRequested({ search: searchFocusRequest, tree: treeFocusRequest });
+    setSearchBy('names');
+    if (requested.tree !== treeFocusRequest) setQuery('');
+  }
+  useEffect(() => {
+    if (!searchFocusRequest) return;
+    const input = searchInput.current;
+    if (!input) return;
+    const slot = input.closest('#review-files')?.parentElement;
+    let frame: number;
+    const focus = () => {
+      if (
+        input.closest('[inert]') ||
+        getComputedStyle(input).visibility === 'hidden' ||
+        (slot?.getBoundingClientRect().width ?? 0) < 1
+      )
+        return;
+      input.focus({ preventScroll: true });
+      input.select();
+      if (document.activeElement === input) observer.disconnect();
+    };
+    // Opening the collapsed pane animates its width. Focus after it is visible.
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(focus);
+    });
+    observer.observe(slot ?? input);
+    frame = requestAnimationFrame(focus);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [searchFocusRequest]);
   const term = useDeferredValue(searchBy === 'names' ? query.trim().toLowerCase() : '');
-  const matches = paths?.filter((path) => path.toLowerCase().includes(term));
+  const matches = paths?.filter((path) => matchesRepositoryFile(path, term));
   const textSearch = useRepositorySearch(pullRequestId, headSha, searchBy === 'text' ? query : '');
 
   return (
@@ -76,10 +117,14 @@ export function RepositoryFiles({
         ]}
       />
       <SearchField
+        ref={searchInput}
+        aria-keyshortcuts="Meta+Shift+F Control+Shift+F Alt+Shift+F"
         aria-label={
           searchBy === 'names' ? 'Search repository files' : 'Search text in the repository'
         }
-        placeholder={searchBy === 'names' ? 'Search files…' : 'Search text in all files…'}
+        placeholder={
+          searchBy === 'names' ? 'Search files or folder/file…' : 'Search text in all files…'
+        }
         value={query}
         onValueChange={setQuery}
       />
@@ -100,6 +145,7 @@ export function RepositoryFiles({
           {matches?.length === 0 && <p className={styles.message}>No files match this search.</p>}
           {matches && matches.length > 0 && (
             <FileTree
+              focusRequest={treeFocusRequest}
               className={styles.tree}
               aria-label="Repository files"
               paths={matches}

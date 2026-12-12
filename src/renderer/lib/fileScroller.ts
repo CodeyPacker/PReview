@@ -83,5 +83,20 @@ export function createFileScroller(
     target = position = surface.read();
   }
 
-  return { start, stop, cancel };
+  function scrollBy(distance: number) {
+    if (!distance) return;
+    const direction = distance > 0 ? 1 : -1;
+    if (frame === undefined || direction !== lastDirection) target = position = surface.read();
+    held = 0;
+    lastDirection = direction;
+    target = clamp(target + distance);
+    if (frame === undefined) lastTime = clock.now();
+    if (surface.reducedMotion()) {
+      position = target;
+      surface.write(target);
+    }
+    if (frame === undefined) frame = clock.request(tick);
+  }
+
+  return { start, stop, cancel, scrollBy };
 }

@@ -9,6 +9,7 @@ import { reviewTimeMultiplier } from '../../../shared/contracts/progression.ts';
 import {
   addReviewTime,
   awardFinding,
+  awardReviewQuestion,
   awardReviewCompletion,
   getProgression,
   listXpTransactions,
@@ -313,5 +314,47 @@ describe('finding XP', () => {
     setReviewFindingResolution(db, { pullRequestId, id: test, resolution: 'resolved' });
     expect(awardFinding(db, test)).toBe(false);
     expect(listXpTransactions(db, pullRequestId).map((xp) => xp.amount)).toEqual([25]);
+  });
+});
+
+describe('question bonus XP', () => {
+  const question = {
+    headSha: 'abcdef1',
+    mergeBase: 'abcdef0',
+    path: 'a.ts',
+    question: 'Why is this needed?',
+    history: [],
+  };
+  it('adds question bonuses to base review XP without counting them as findings', async () => {
+    const { getProgressStats } = await import('./stats.ts');
+    finishReview(db, pullRequestId);
+    expect(awardReviewQuestion(db, { ...question, pullRequestId })).toBe(true);
+    expect(getProgression(db).account.xp).toBe(25);
+    expect(listXpTransactions(db, pullRequestId)).toMatchObject([
+      { reason: 'review-completed', baseXp: 20 },
+      { reason: 'review-question', baseXp: 5 },
+    ]);
+    expect(getProgressStats(db).thisWeek).toMatchObject({ reviews: 1, findings: 0, xp: 25 });
+  });
+  it('deduplicates normalized questions on the same code but allows different questions and versions', () => {
+    const input = { ...question, pullRequestId };
+    expect(awardReviewQuestion(db, input)).toBe(true);
+    expect(awardReviewQuestion(db, { ...input, question: ' WHY is this   needed? ' })).toBe(false);
+    expect(awardReviewQuestion(db, { ...input, question: 'What if it fails?' })).toBe(true);
+    expect(awardReviewQuestion(db, { ...input, headSha: 'abcdef2' })).toBe(true);
+    expect(getProgression(db).account.xp).toBe(15);
+  });
+  it('requires file context and awards selected-line questions', () => {
+    expect(awardReviewQuestion(db, { ...question, pullRequestId, path: undefined })).toBe(false);
+    expect(
+      awardReviewQuestion(db, {
+        ...question,
+        pullRequestId,
+        previousPath: null,
+        side: 'modified',
+        first: 1,
+        last: 3,
+      }),
+    ).toBe(true);
   });
 });

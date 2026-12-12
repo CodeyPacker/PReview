@@ -127,7 +127,11 @@
   padding-top: var(--titlebar);
 }
 
-/* Review panels sit beside the window buttons, so only the sidebar needs their clearance. */
+/* The file tree also needs clearance from the green window button at its left corner. */
+.mac.review:not(.zen) {
+  --review-files-top-gap: calc(var(--titlebar) - var(--layout-gap));
+}
+
 .mac.review:not(.zen) .main {
   padding-top: var(--layout-gap);
 }
@@ -146,4 +150,8 @@
 :global(html[data-window-full-screen]) .mac .sidebarSlot,
 :global(html[data-window-full-screen]) .mac .main {
   padding-top: var(--layout-gap);
+}
+
+:global(html[data-window-full-screen]) .mac.review:not(.zen) {
+  --review-files-top-gap: 0px;
 }

@@ -1,10 +1,11 @@
 // FileTreeItem: One row of the changed-file tree.
-import { FileMinus, FilePen, FilePlus, FileSymlink, type LucideIcon } from 'lucide-react';
+import { FileMinus, FilePen, FilePlus, FileSymlink, Flag, type LucideIcon } from 'lucide-react';
 import type { ButtonHTMLAttributes } from 'react';
 import type { PullRequestFile } from '../../../shared/contracts/pull-request-files.ts';
 import { cx } from '../../lib/cx.ts';
 import type { FileSearchMatch } from '../../lib/fileSearch.ts';
 import type { FileReviewState } from '../../lib/fileReview.ts';
+import { Checkbox } from '../Checkbox/Checkbox.tsx';
 import { DiffStat } from '../DiffStat/DiffStat.tsx';
 import styles from './FileTreeItem.module.css';
 
@@ -28,6 +29,7 @@ export interface FileTreeItemProps extends Omit<ButtonHTMLAttributes<HTMLButtonE
   selected?: boolean;
   reviewState?: FileReviewState;
   searchMatch?: FileSearchMatch;
+  onReviewedChange?: (reviewed: boolean) => void;
 }
 
 export function FileTreeItem({
@@ -38,6 +40,7 @@ export function FileTreeItem({
   selected,
   reviewState,
   searchMatch,
+  onReviewedChange,
   className,
   ...rest
 }: FileTreeItemProps) {
@@ -45,19 +48,31 @@ export function FileTreeItem({
   const folder = slash === -1 ? '' : path.slice(0, slash + 1);
   const name = path.slice(slash + 1);
   const { icon: Icon, label, className: statusClass } = statusIcons[status];
-  return (
+  const item = (
     <button
       {...rest}
       type="button"
       title={path}
+      data-file-path={path}
       aria-current={selected || undefined}
       data-review-state={reviewState}
       aria-description={
-        reviewState === 'approved' ? 'Approved' : reviewState === 'flagged' ? 'Flagged' : undefined
+        reviewState === 'approved'
+          ? 'Reviewed'
+          : reviewState === 'flagged'
+            ? 'Flagged'
+            : onReviewedChange
+              ? 'Unread'
+              : undefined
       }
       className={cx(styles.item, className)}
     >
-      <Icon className={cx(styles.icon, statusClass)} aria-label={label} role="img" />
+      {!onReviewedChange && (
+        <Icon className={cx(styles.icon, statusClass)} aria-label={label} role="img" />
+      )}
+      {onReviewedChange && reviewState === 'flagged' && (
+        <Flag className={styles.flag} aria-label="Flagged" role="img" />
+      )}
       <span className={styles.path}>
         <span className={styles.pathText}>
           {folder && <span className={styles.folder}>{folder}</span>}
@@ -72,5 +87,23 @@ export function FileTreeItem({
       </span>
       <DiffStat additions={additions} deletions={deletions} />
     </button>
+  );
+  if (!onReviewedChange) return item;
+  return (
+    <div
+      className={styles.row}
+      data-file-row
+      data-file-path={path}
+      data-current={selected || undefined}
+      data-review-state={reviewState}
+    >
+      <Checkbox
+        className={styles.reviewToggle}
+        aria-label={`Reviewed: ${path}`}
+        checked={reviewState === 'approved'}
+        onCheckedChange={onReviewedChange}
+      />
+      {item}
+    </div>
   );
 }

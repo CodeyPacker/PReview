@@ -103,12 +103,18 @@ export function weaponsFor(characterId: CharacterId) {
 export const ACCOUNT_XP_PER_LEVEL = 1000;
 export const CHARACTER_XP_PER_LEVEL = 500;
 
-export const xpReasonSchema = z.enum(['review-completed', 'finding-resolved', 'comment-resolved']);
+export const xpReasonSchema = z.enum([
+  'review-completed',
+  'finding-resolved',
+  'comment-resolved',
+  'review-question',
+]);
 export type XpReason = z.infer<typeof xpReasonSchema>;
 
 // Starting balance from SCOPE 12.3. A test finding earns what an improvement does. A line
 // comment with a category earns what a finding of that category does.
 export const REVIEW_COMPLETED_XP = 20;
+export const REVIEW_QUESTION_XP = 5;
 export const findingXp = {
   bug: 50,
   'ui-bug': 60,

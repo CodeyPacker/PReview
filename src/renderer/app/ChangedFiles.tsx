@@ -1,6 +1,14 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronRight, FileDiff } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from 'react';
 import { splitSupportFiles, splitTourFiles } from '../lib/supportFiles.ts';
 import { useActiveItemRect } from '../lib/useActiveItemRect.ts';
 import { ActiveItemIndicator } from '../components/ActiveItemIndicator/ActiveItemIndicator.tsx';
@@ -11,6 +19,8 @@ import type {
 import { DiffStat } from '../components/DiffStat/DiffStat.tsx';
 import { FileTreeItem } from '../components/FileTreeItem/FileTreeItem.tsx';
 import { Select } from '../components/Select/Select.tsx';
+import { Checkbox } from '../components/Checkbox/Checkbox.tsx';
+import { ProgressBar } from '../components/ProgressBar/ProgressBar.tsx';
 import { Panel } from '../components/Panel/Panel.tsx';
 import { SearchField } from '../components/SearchField/SearchField.tsx';
 import type { FileSearchMatch } from '../lib/fileSearch.ts';
@@ -34,6 +44,7 @@ export const SINCE_REVIEW = 'since-review';
 export const UNCOMMITTED = 'uncommitted';
 
 export interface ChangedFilesProps {
+  focusRequest?: number;
   id?: string;
   className?: string;
   navigation?: ReactNode;
@@ -50,6 +61,9 @@ export interface ChangedFilesProps {
   files: readonly PullRequestFile[] | undefined;
   totalFiles: number | undefined;
   reviewStates: Readonly<Record<string, FileReviewState>>;
+  onReviewedChange?: (path: string, reviewed: boolean) => void;
+  reviewedFiles?: number;
+  reviewTotal?: number;
   filter: FileReviewFilter;
   onFilterChange: (filter: FileReviewFilter) => void;
   searchQuery: string;
@@ -73,6 +87,7 @@ export interface ChangedFilesProps {
 }
 
 export function ChangedFiles({
+  focusRequest = 0,
   id,
   className,
   navigation,
@@ -84,6 +99,9 @@ export function ChangedFiles({
   files,
   totalFiles,
   reviewStates,
+  onReviewedChange,
+  reviewedFiles = 0,
+  reviewTotal = 0,
   filter,
   onFilterChange,
   searchQuery,
@@ -116,6 +134,7 @@ export function ChangedFiles({
       tourPaths,
       supportOpen,
       selectedShown,
+      reviewStates,
     }),
     [
       filter,
@@ -126,6 +145,7 @@ export function ChangedFiles({
       tourPaths,
       supportOpen,
       selectedShown,
+      reviewStates,
     ],
   );
   const groups = tourPaths ? splitTourFiles(files ?? [], tourPaths) : undefined;
@@ -181,12 +201,73 @@ export function ChangedFiles({
         deletions={row.file.deletions}
         selected={row.file.path === selectedPath}
         onClick={() => onSelect(row.file.path)}
+        onReviewedChange={
+          onReviewedChange ? (reviewed) => onReviewedChange(row.file.path, reviewed) : undefined
+        }
       />
     );
   const rowKey = (row: Row) =>
     row.kind === 'group' ? `group:${row.group}` : `file:${row.file.path}`;
   const rowClass = (row: Row) => (row.kind === 'group' ? styles.group : undefined);
-  useActiveItemRect(listRef, ':scope > li > button[aria-current="true"]', activeLayout);
+  useActiveItemRect(
+    listRef,
+    ':scope > li:has(> [data-current="true"]), :scope > li:has(> button[aria-current="true"])',
+    activeLayout,
+  );
+  const previousRows = useRef(new Map<string, { top: number; left: number }>());
+  useLayoutEffect(() => {
+    const next = new Map<string, { top: number; left: number }>();
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    for (const element of listRef.current?.querySelectorAll<HTMLElement>(
+      ':scope > li[data-row-key]',
+    ) ?? []) {
+      const key = element.dataset.rowKey!;
+      const position = { top: element.offsetTop, left: element.offsetLeft };
+      const previous = previousRows.current.get(key);
+      next.set(key, position);
+      if (
+        !reduceMotion &&
+        previous &&
+        (previous.top !== position.top || previous.left !== position.left)
+      ) {
+        element.getAnimations().forEach((animation) => animation.cancel());
+        element.animate(
+          [
+            {
+              transform: `translate(${previous.left - position.left}px, ${previous.top - position.top}px)`,
+            },
+            { transform: 'translate(0, 0)' },
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' },
+        );
+      }
+    }
+    previousRows.current = next;
+  });
+  const [boundaryFocus, setBoundaryFocus] = useState<{ path: string; id: number }>();
+  const boundaryTarget = boundaryFocus?.path;
+  useEffect(() => {
+    if (!boundaryTarget) return;
+    const target = [
+      ...(listRef.current?.querySelectorAll<HTMLButtonElement>('button[data-file-path]') ?? []),
+    ].find((button) => button.dataset.filePath === boundaryTarget);
+    if (target) {
+      target.focus();
+      setBoundaryFocus(undefined);
+    }
+  }, [boundaryTarget, selectedShown]);
+  const completedFocus = useRef(0);
+  useEffect(() => {
+    if (!focusRequest || completedFocus.current === focusRequest) return;
+    const target =
+      listRef.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]') ??
+      (!selectedPath
+        ? listRef.current?.querySelector<HTMLButtonElement>('button[title]')
+        : undefined);
+    if (!target) return;
+    completedFocus.current = focusRequest;
+    target.focus();
+  }, [focusRequest, selectedPath, selectedShown, files]);
   const additions = files?.reduce((sum, file) => sum + file.additions, 0) ?? 0;
   const deletions = files?.reduce((sum, file) => sum + file.deletions, 0) ?? 0;
 
@@ -200,6 +281,22 @@ export function ChangedFiles({
       count={totalFiles}
       padding="sm"
     >
+      {onReviewedChange && reviewTotal > 0 && (
+        <div className={styles.progress}>
+          <ProgressBar
+            size="sm"
+            label="Review progress"
+            value={reviewedFiles}
+            max={reviewTotal}
+            valueLabel={`${reviewedFiles} of ${reviewTotal} files`}
+          />
+          <Checkbox
+            label="Hide reviewed"
+            checked={filter === 'not-approved'}
+            onCheckedChange={(checked) => onFilterChange(checked ? 'not-approved' : 'all')}
+          />
+        </div>
+      )}
       {onBrowseChange && <FileListSwitch browsing={false} onBrowseChange={onBrowseChange} />}
       {commits && (commits.length > 0 || (hasUncommitted && hasLastReview)) && (
         <Select
@@ -269,16 +366,27 @@ export function ChangedFiles({
       {files && files.length > 0 && (
         <ul
           ref={listRef}
+          onKeyDown={(event) => {
+            if (event.key !== 'Home' && event.key !== 'End') return;
+            const fileRows = rows.filter((row) => row.kind === 'file');
+            const row = event.key === 'Home' ? fileRows[0] : fileRows.at(-1);
+            if (!row || row.kind !== 'file') return;
+            event.preventDefault();
+            setBoundaryFocus({ path: row.file.path, id: performance.now() });
+          }}
           className={styles.list}
           data-selected-review-state={selectedPath ? reviewStates[selectedPath] : undefined}
         >
           <ActiveItemIndicator as="li" className={styles.indicator} />
           {rows.length > VIRTUAL_AFTER ? (
             <VirtualRows
+              focusRequest={focusRequest}
+              boundaryRequest={boundaryFocus?.id}
               listRef={listRef}
               rows={rows}
               selectedIndex={rows.findIndex(
-                (item) => item.kind === 'file' && item.file.path === selectedPath,
+                (item) =>
+                  item.kind === 'file' && item.file.path === (boundaryTarget ?? selectedPath),
               )}
               onSelectedShownChange={setSelectedShown}
               rowKey={rowKey}
@@ -287,7 +395,7 @@ export function ChangedFiles({
             />
           ) : (
             rows.map((item) => (
-              <li key={rowKey(item)} className={rowClass(item)}>
+              <li key={rowKey(item)} data-row-key={rowKey(item)} className={rowClass(item)}>
                 {row(item)}
               </li>
             ))
@@ -306,6 +414,8 @@ function measureRow(element: Element): number {
 // The rows in view of the list and a few either side. Empty rows above and below stand in for
 // the rest, so rows stay in the list's flow and the indicator measures them as usual.
 function VirtualRows({
+  focusRequest,
+  boundaryRequest,
   listRef,
   rows,
   selectedIndex,
@@ -314,6 +424,8 @@ function VirtualRows({
   rowClass,
   renderRow,
 }: {
+  focusRequest: number;
+  boundaryRequest?: number;
   listRef: RefObject<HTMLUListElement | null>;
   rows: readonly Row[];
   selectedIndex: number;
@@ -332,6 +444,18 @@ function VirtualRows({
     overscan: 10,
     measureElement: measureRow,
   });
+  const scrolledRequest = useRef(0);
+  const scrolledBoundary = useRef(0);
+  useEffect(() => {
+    if (boundaryRequest) {
+      if (scrolledBoundary.current === boundaryRequest) return;
+      scrolledBoundary.current = boundaryRequest;
+    } else {
+      if (!focusRequest || scrolledRequest.current === focusRequest) return;
+      scrolledRequest.current = focusRequest;
+    }
+    virtualizer.scrollToIndex(Math.max(0, selectedIndex), { align: 'auto' });
+  }, [focusRequest, boundaryRequest, selectedIndex, virtualizer]);
   const items = virtualizer.getVirtualItems();
   const first = items[0];
   const last = items.at(-1);

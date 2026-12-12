@@ -1,4 +1,12 @@
-import { Archive, ArchiveRestore } from 'lucide-react';
+import { Menu } from '@base-ui/react/menu';
+import {
+  Archive,
+  ArchiveRestore,
+  Ellipsis,
+  ExternalLink,
+  GitPullRequestClosed,
+} from 'lucide-react';
+import { IconButton } from '../components/IconButton/IconButton.tsx';
 import type { ReactNode } from 'react';
 import type { AgentTask } from '../../shared/contracts/agent-tasks.ts';
 import type { PullRequestFile } from '../../shared/contracts/pull-request-files.ts';
@@ -114,19 +122,48 @@ export function PullRequestSummary({
               {dismissed ? 'Restore to Inbox' : 'Dismiss'}
             </Button>
           )}
-          {onClose && (
-            <Button variant="destructive" onClick={onClose}>
-              Close
-            </Button>
-          )}
           {local ? (
             <Button variant="destructive" onClick={onRemove}>
               Remove from Inbox
             </Button>
           ) : (
-            <a className={styles.github} href={pullRequest.url} target="_blank" rel="noreferrer">
-              Open in GitHub
-            </a>
+            <Menu.Root key={pullRequest.id}>
+              <Menu.Trigger
+                render={
+                  <IconButton
+                    variant="secondary"
+                    tone="neutral"
+                    icon={<Ellipsis aria-hidden />}
+                    label="More pull request actions"
+                  />
+                }
+              />
+              <Menu.Portal>
+                <Menu.Positioner className={styles.menuPositioner} align="end" sideOffset={4}>
+                  <Menu.Popup className={styles.menu}>
+                    <Menu.Item
+                      className={styles.menuItem}
+                      render={<a href={pullRequest.url} target="_blank" rel="noreferrer" />}
+                    >
+                      <ExternalLink aria-hidden />
+                      Open in GitHub
+                    </Menu.Item>
+                    {onClose && (
+                      <>
+                        <Menu.Separator className={styles.menuSeparator} />
+                        <Menu.Item
+                          className={cx(styles.menuItem, styles.closeItem)}
+                          onClick={onClose}
+                        >
+                          <GitPullRequestClosed aria-hidden />
+                          Close pull request
+                        </Menu.Item>
+                      </>
+                    )}
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
           )}
         </div>
       </header>

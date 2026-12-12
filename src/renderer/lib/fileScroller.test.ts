@@ -97,6 +97,28 @@ describe('file scrolling', () => {
     expect(test.pending()).toBe(0);
   });
 
+  it('accumulates half-page motions and reverses from the current position', () => {
+    const test = setup();
+    test.scroller.scrollBy(300);
+    test.scroller.scrollBy(300);
+    test.advance(600);
+    expect(test.top()).toBe(600);
+    test.scroller.scrollBy(-300);
+    test.advance(600);
+    expect(test.top()).toBe(300);
+    test.scroller.scrollBy(-900);
+    test.advance(600);
+    expect(test.top()).toBe(0);
+  });
+
+  it('keeps page motions immediate with reduced motion', () => {
+    const test = setup({ reduced: true });
+    test.scroller.scrollBy(400);
+    expect(test.top()).toBe(400);
+    test.scroller.scrollBy(-200);
+    expect(test.top()).toBe(200);
+  });
+
   it('keeps taps immediate with reduced motion', () => {
     const test = setup({ reduced: true });
     test.scroller.start(1);

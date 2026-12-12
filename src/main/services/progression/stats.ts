@@ -54,7 +54,9 @@ export function getProgressStats(db: DatabaseSync, now = new Date()): ProgressSt
     xp: stat(awards, today, (award) => award.amount),
     thisWeek: {
       reviews: week.filter(isReview).length,
-      findings: week.filter((award) => !isReview(award)).length,
+      findings: week.filter(
+        (award) => award.reason === 'finding-resolved' || award.reason === 'comment-resolved',
+      ).length,
       xp: week.reduce((total, award) => total + award.amount, 0),
       xpByDay: Array.from({ length: 7 }, (_, index) =>
         week

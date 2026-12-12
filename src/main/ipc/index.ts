@@ -40,6 +40,7 @@ import {
 import { endReviewRound, syncReviewRounds } from '../services/pull-requests/rounds.ts';
 import {
   addReviewTime,
+  awardReviewQuestion,
   getProgression,
   listXpTransactions,
   setActiveCharacter,
@@ -139,6 +140,7 @@ export function registerIpcHandlers(
       pullRequestFiles,
       (prompt, schema) => runTourPrompt(prompt, schema, getSettings(db), app.getPath('userData')),
       input,
+      (answered) => awardReviewQuestion(db, answered),
     ),
   );
 

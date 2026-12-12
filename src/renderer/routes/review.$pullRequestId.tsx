@@ -1,3 +1,4 @@
+import { ReviewShortcutHelp } from '../app/ReviewShortcutHelp.tsx';
 import { FileTreeResizeHandle } from '../app/FileTreeResizeHandle.tsx';
 import { useTour } from '../hooks/useTour.ts';
 import { TourGuide, TourPlanning } from '../app/Tour.tsx';
@@ -5,6 +6,7 @@ import type { TourStop, TourDepth, TourProvider } from '../../shared/contracts/t
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
 import {
   ArrowLeft,
+  Bookmark,
   ArrowRight,
   Check,
   ChevronLeft,
@@ -74,12 +76,14 @@ import { useReviewThreads } from '../hooks/useReviewThreads.ts';
 import { useThreadActions } from '../hooks/useThreadActions.ts';
 import { useSettings } from '../hooks/useSettings.ts';
 import { orderForReview } from '../lib/supportFiles.ts';
+import { useReviewMotions } from '../hooks/useReviewMotions.ts';
 import { useReviewShortcuts } from '../hooks/useReviewShortcuts.ts';
 import { defaultSettings, type ReviewAction } from '../../shared/contracts/settings.ts';
 import { reviewShortcutLabel } from '../lib/reviewShortcuts.ts';
 import { isMac } from '../lib/platform.ts';
 import { collapseReason } from '../lib/collapsedFile.ts';
 import styles from './review.module.css';
+import type { SelectionBounds } from '../lib/reviewAgentPosition.ts';
 
 type ReviewTab = 'summary' | 'changes';
 
@@ -119,6 +123,7 @@ function ReviewPage() {
   const [tourLayout, setTourLayout] = useState<'split' | 'stacked'>('split');
   // A tour has its own diff layout, so it starts unified and leaves the review's as it was.
   const [tourMode, setTourMode] = useState<DiffMode>('unified');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [agentReviewOpen, setAgentReviewOpen] = useState(false);
   const [findingsOpen, setFindingsOpen] = useState(false);
@@ -127,6 +132,7 @@ function ReviewPage() {
   const [lineSelection, setLineSelection] = useState<{
     reference: ReviewLineReference;
     canComment: boolean;
+    anchor?: SelectionBounds;
   }>();
   function openFinding(selection?: number | 'new') {
     setFindingSelection(selection);
@@ -183,9 +189,16 @@ function ReviewPage() {
   const [chosenPath, setChosenPath] = useState<string>();
   const [fileFilter, setFileFilter] = useState<FileReviewFilter>('all');
   const [fileSearch, setFileSearch] = useState('');
+  const [fileFocus, setFileFocus] = useState<{
+    target: 'tree' | 'search' | 'code' | undefined;
+    id: number;
+  }>({ target: undefined, id: 0 });
+  const treeFocusRequest = fileFocus.target === 'tree' ? fileFocus.id : 0;
+  const codeFocusRequest = fileFocus.target === 'code' ? fileFocus.id : 0;
+  const repositorySearchRequest = fileFocus.target === 'search' ? fileFocus.id : 0;
   const search = useFileSearch(pullRequestId, shown.data, fileSearch);
   const searchTerm = fileSearch.trim().toLowerCase();
-  const { reviewStates: markedStates, setReviewState } = useFileReviewStates(
+  const { reviewStates: markedStates, setReviewState: saveReviewState } = useFileReviewStates(
     pullRequestId,
     files.data,
   );
@@ -314,6 +327,23 @@ function ReviewPage() {
   const previousFile = visibleFiles?.[selectedIndex - 1];
   const nextFile = selectedIndex >= 0 ? visibleFiles?.[selectedIndex + 1] : undefined;
   const reviewState = selected ? reviewStates[selected.path] : undefined;
+  // Continue includes collapsed support files, so unfinished tests are never stranded.
+  const reviewOrder = orderForReview(changedFiles ?? [], groupSupport, true, tourPaths);
+  const currentReviewIndex = reviewOrder.findIndex((file) => file.path === selected?.path);
+  const nextUnreviewed = [
+    ...reviewOrder.slice(currentReviewIndex + 1),
+    ...reviewOrder.slice(0, Math.max(0, currentReviewIndex)),
+  ].find((file) => markedStates[file.path] !== 'approved');
+  function continueReview() {
+    if (!nextUnreviewed) return;
+    saveOpenComment(() => {
+      setFileFilter('all');
+      setFileSearch('');
+      setSupportOpen(true);
+      setBrowsing(false);
+      selectTourFile(nextUnreviewed.path);
+    });
+  }
 
   function selectFile(path: string) {
     setChosenPath(path);
@@ -379,6 +409,42 @@ function ReviewPage() {
     if (openedChanges && sessionReady && selectedPath !== undefined) saveSelection(selectedPath);
   }, [openedChanges, sessionReady, selectedPath, mode, chosenView]);
 
+  const [approvalNotice, setApprovalNotice] = useState<{
+    path: string;
+    previous: FileReviewState | undefined;
+    blobSha: string;
+  }>();
+  const [noticePaused, setNoticePaused] = useState(false);
+  useEffect(() => {
+    if (!approvalNotice || noticePaused) return;
+    const timeout = setTimeout(() => setApprovalNotice(undefined), 7000);
+    return () => clearTimeout(timeout);
+  }, [approvalNotice, noticePaused]);
+  function setReviewState(path: string, state: FileReviewState | undefined) {
+    const previous = markedStates[path];
+    const blobSha = files.data?.files.find((file) => file.path === path)?.blobSha;
+    if (state === 'approved' && previous !== state && blobSha) {
+      setNoticePaused(false);
+      setApprovalNotice({ path, previous, blobSha });
+    } else if (approvalNotice?.path === path) setApprovalNotice(undefined);
+    saveReviewState(path, state);
+  }
+  function undoApproval() {
+    if (!approvalNotice) return;
+    const { path, previous, blobSha } = approvalNotice;
+    if (
+      markedStates[path] === 'approved' &&
+      files.data?.files.some((file) => file.path === path && file.blobSha === blobSha)
+    ) {
+      saveReviewState(path, previous);
+    }
+    setApprovalNotice(undefined);
+    setNoticePaused(false);
+    if (document.activeElement?.closest('[data-approval-notice]')) {
+      setFileFocus((current) => ({ target: 'tree', id: current.id + 1 }));
+    }
+  }
+
   function toggleReviewState(state: FileReviewState) {
     if (!selected || readOnlyView) return;
     const nextState = reviewState === state ? undefined : state;
@@ -386,11 +452,44 @@ function ReviewPage() {
     if (nextState && nextFile) selectFile(nextFile.path);
   }
 
+  const treeApprovalFocus = useRef<{ path?: string }>(undefined);
+  useEffect(() => {
+    const pending = treeApprovalFocus.current;
+    if (!pending) return;
+    treeApprovalFocus.current = undefined;
+    const panel = document.getElementById('review-files');
+    const next = [
+      ...(panel?.querySelectorAll<HTMLButtonElement>('button[data-file-path]') ?? []),
+    ].find((button) => button.dataset.filePath === pending.path);
+    (next ?? panel?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
+  }, [markedStates, listedFiles]);
+
+  function approveFromKeyboard() {
+    const focused = document.activeElement;
+    if (!(focused instanceof HTMLElement) || !focused.closest('#review-files')) {
+      toggleReviewState('approved');
+      return;
+    }
+    setFileFocus((current) =>
+      current.target === 'code' ? { ...current, target: undefined } : current,
+    );
+    const path = focused.closest<HTMLElement>('[data-file-path]')?.dataset.filePath;
+    if (!path || readOnlyView || !changedFiles?.some((file) => file.path === path)) return;
+    const nextState = markedStates[path] === 'approved' ? undefined : 'approved';
+    if (!matchesFileReviewFilter(nextState, fileFilter)) {
+      const index = visibleFiles?.findIndex((file) => file.path === path) ?? -1;
+      treeApprovalFocus.current = {
+        path: visibleFiles?.[index + 1]?.path ?? visibleFiles?.[index - 1]?.path,
+      };
+    }
+    setReviewState(path, nextState);
+  }
+
   useReviewShortcuts(
     leader,
     reviewKeys,
     {
-      approve: () => toggleReviewState('approved'),
+      approve: approveFromKeyboard,
       flag: () => toggleReviewState('flagged'),
       comment: () => diffViewer.current?.commentOnSelection(),
       tree: () => setFilesCollapsed((value) => !value),
@@ -410,6 +509,40 @@ function ReviewPage() {
     tour.open ? tour.close : zen ? toggleZen : undefined,
     changesActive,
   );
+
+  useReviewMotions({
+    enabled: !isPending && pullRequest !== undefined,
+    onRepositorySearch: () => {
+      changeTab('changes');
+      if (zen) toggleZen();
+      setFilesCollapsed(false);
+      setBrowsing(true);
+      setFileFocus((current) => ({ target: 'search', id: current.id + 1 }));
+    },
+    onFocusFiles: () => {
+      changeTab('changes');
+      if (zen) toggleZen();
+      setFilesCollapsed(false);
+      setFileFilter('all');
+      setFileSearch('');
+      setSupportOpen(true);
+      setFileFocus((current) => ({ target: 'tree', id: current.id + 1 }));
+    },
+    onFocusCode: () => {
+      changeTab('changes');
+      setFileFocus((current) => ({ target: 'code', id: current.id + 1 }));
+    },
+    onBoundary: (edge) => {
+      if (changesActive) diffViewer.current?.jumpBoundary(edge);
+    },
+    onChangeJump: (direction) => {
+      if (changesActive) diffViewer.current?.jumpChange(direction);
+    },
+    onHelp: () => setShortcutsOpen(true),
+    onPageScroll: (direction) => {
+      if (changesActive) diffViewer.current?.scrollPage(direction);
+    },
+  });
 
   // The match of a text search of the repository that is open, so the diff shows its line.
   const [repositoryMatch, setRepositoryMatch] = useState<{
@@ -472,6 +605,7 @@ function ReviewPage() {
     first: number,
     last: number,
     canComment: boolean,
+    anchor?: SelectionBounds,
   ) {
     if (!changesActive || zen || tour.open || !selected || !diffSnapshot) return;
     setLineSelection({
@@ -486,6 +620,7 @@ function ReviewPage() {
         last,
       },
       canComment,
+      anchor,
     });
     setAgentOpen(true);
   }
@@ -586,6 +721,47 @@ function ReviewPage() {
     reviewer !== undefined &&
     reviewer.login.toLowerCase() === pullRequest.author?.login.toLowerCase();
 
+  const finishAction = local ? (
+    <FinishLocalReviewMenu
+      variant={changesActive ? 'plain' : 'primary'}
+      roundNumber={round?.number}
+      filesApproved={filesApproved}
+      filesTotal={files.data?.files.length ?? 0}
+      draftCount={feedbackDrafts.length}
+      findingCount={unpublishedFindings.length}
+      openFindingCount={findings.filter((finding) => finding.resolution === 'open').length}
+      ready={files.data !== undefined}
+      hasFolder={local.folder !== null && !local.missing}
+      hasGitHub={repository?.github != null}
+      agentBusy={agentBusy}
+      onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+      onCopyPrompt={() => saveOpenComment(() => void copyPrompt())}
+      onCreatePullRequest={() => saveOpenComment(() => setCreateOpen(true))}
+      onRemove={() => setRemoveOpen(true)}
+    />
+  ) : (
+    <FinishReviewMenu
+      variant={changesActive ? 'plain' : 'primary'}
+      roundNumber={round?.number}
+      filesApproved={filesApproved}
+      filesTotal={files.data?.files.length ?? 0}
+      draftCount={sendableDrafts.length}
+      findingCount={unpublishedFindings.length}
+      openThreads={openThreads}
+      ownPullRequest={ownPullRequest}
+      canSubmit={files.data !== undefined}
+      agentBusy={agentBusy}
+      mergeWarning={agentMergeWarning(agentTask)}
+      roundFinished={roundFinished}
+      canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
+      onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
+      onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
+      onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
+      onFinish={() => finishReview.mutate()}
+      onClose={() => setCloseOpen(true)}
+    />
+  );
+
   const reviewActions = (
     <div className={styles.headerActions}>
       {local && (
@@ -626,6 +802,7 @@ function ReviewPage() {
       )}
       <Button
         size="sm"
+        variant="plain"
         iconStart={<TourIcon aria-hidden />}
         disabled={!files.data || tour.planning || nothingLeft}
         selected={tour.open}
@@ -635,45 +812,41 @@ function ReviewPage() {
       >
         {tour.open ? 'Exit tour' : 'Start tour'}
       </Button>
-      {local ? (
-        <FinishLocalReviewMenu
-          roundNumber={round?.number}
-          filesApproved={filesApproved}
-          filesTotal={files.data?.files.length ?? 0}
-          draftCount={feedbackDrafts.length}
-          findingCount={unpublishedFindings.length}
-          openFindingCount={findings.filter((finding) => finding.resolution === 'open').length}
-          ready={files.data !== undefined}
-          hasFolder={local.folder !== null && !local.missing}
-          hasGitHub={repository?.github != null}
-          agentBusy={agentBusy}
-          onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
-          onCopyPrompt={() => saveOpenComment(() => void copyPrompt())}
-          onCreatePullRequest={() => saveOpenComment(() => setCreateOpen(true))}
-          onRemove={() => setRemoveOpen(true)}
-        />
-      ) : (
-        <FinishReviewMenu
-          roundNumber={round?.number}
-          filesApproved={filesApproved}
-          filesTotal={files.data?.files.length ?? 0}
-          draftCount={sendableDrafts.length}
-          findingCount={unpublishedFindings.length}
-          openThreads={openThreads}
-          ownPullRequest={ownPullRequest}
-          canSubmit={files.data !== undefined}
-          agentBusy={agentBusy}
-          mergeWarning={agentMergeWarning(agentTask)}
-          roundFinished={roundFinished}
-          canFinish={!rounds.isPending && !roundFinished && !finishReview.isPending}
-          onVerdict={(verdict) => saveOpenComment(() => openReviewDialog(verdict))}
-          onMerge={() => saveOpenComment(() => openReviewDialog('comment'))}
-          onSendToAgent={() => saveOpenComment(() => setAgentReviewOpen(true))}
-          onFinish={() => finishReview.mutate()}
-          onClose={() => setCloseOpen(true)}
-        />
-      )}
+      {(!changesActive || readOnlyView || tour.open || tour.planning || nothingLeft) &&
+        finishAction}
     </div>
+  );
+
+  const agentPopup = (
+    <ReviewAgentPopup
+      inline={changesActive && !readOnlyView && !tour.open && !tour.planning && !nothingLeft}
+      open={agentOpen}
+      onOpenChange={setAgentOpen}
+      hidden={agentHidden}
+      pullRequestLabel={
+        local ? `${label} ${pullRequest.headBranch}` : pullRequestLabel(pullRequest, label)
+      }
+      local={local !== undefined}
+      context={
+        files.data && {
+          pullRequestId,
+          headSha: files.data.headSha,
+          mergeBase: files.data.mergeBase,
+          ...(changesActive &&
+            selected && { path: selected.path, previousPath: selected.previousPath }),
+        }
+      }
+      reference={reference}
+      selectionAnchor={matchesReference ? lineSelection?.anchor : undefined}
+      onComment={canCommentOnReference ? commentOnReference : undefined}
+      task={agentTask}
+      agentsLoading={agentsLoading}
+      agentsError={agentsError}
+      findings={findings}
+      findingsLoading={reviewFindings.findings.isPending}
+      findingsError={reviewFindings.findings.isError}
+      onOpenFinding={openFinding}
+    />
   );
 
   return (
@@ -690,6 +863,32 @@ function ReviewPage() {
     >
       {(navigation) => (
         <>
+          {shortcutsOpen && (
+            <ReviewShortcutHelp
+              leader={leader}
+              keys={reviewKeys}
+              onClose={() => setShortcutsOpen(false)}
+            />
+          )}
+          {approvalNotice && markedStates[approvalNotice.path] === 'approved' && (
+            <div
+              data-approval-notice
+              className={styles.approvalNotice}
+              onPointerEnter={() => setNoticePaused(true)}
+              onPointerLeave={() => setNoticePaused(false)}
+              onFocusCapture={() => setNoticePaused(true)}
+              onBlurCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget)) setNoticePaused(false);
+              }}
+            >
+              <span role="status">
+                Approved <strong title={approvalNotice.path}>{approvalNotice.path}</strong>
+              </span>
+              <Button size="sm" variant="plain" onClick={undoApproval}>
+                Undo
+              </Button>
+            </div>
+          )}
           {findingsOpen && (
             <FindingsDialog
               initialSelection={findingSelection}
@@ -785,12 +984,19 @@ function ReviewPage() {
           >
             <div
               className={styles.filesSlot}
+              onFocusCapture={() =>
+                setFileFocus((current) =>
+                  current.target === 'code' ? { ...current, target: undefined } : current,
+                )
+              }
               inert={filesCollapsed}
               aria-hidden={filesCollapsed || undefined}
             >
               {!filesCollapsed && filesToggle}
               {browsing ? (
                 <RepositoryFiles
+                  searchFocusRequest={repositorySearchRequest}
+                  treeFocusRequest={treeFocusRequest}
                   id="review-files"
                   className={styles.files}
                   navigation={
@@ -823,24 +1029,30 @@ function ReviewPage() {
                     selectFile(match.path);
                     setRepositoryMatch({ match, query });
                   }}
-                  onBrowseChange={setBrowsing}
+                  onBrowseChange={(next) => {
+                    setBrowsing(next);
+                    setFileFocus((current) => ({ ...current, target: undefined }));
+                  }}
                 />
               ) : (
                 <ChangedFiles
+                  focusRequest={treeFocusRequest}
                   id="review-files"
                   className={styles.files}
                   navigation={
                     filesCollapsed ? undefined : (
                       <>
+                        <div className={styles.reviewIdentity}>
+                          <span>
+                            {label}
+                            {!local && ` #${pullRequest.number}`}
+                          </span>
+                          <strong title={pullRequest.title}>{pullRequest.title}</strong>
+                          <span className={styles.identityBranch}>
+                            {pullRequest.headBranch} → {pullRequest.baseBranch}
+                          </span>
+                        </div>
                         {navigation}
-                        {local && (
-                          <div className={styles.localIdentity}>
-                            <StatusPill status="local" />
-                            <span className={styles.localBranch} title={pullRequest.headBranch}>
-                              {pullRequest.headBranch}
-                            </span>
-                          </div>
-                        )}
                       </>
                     )
                   }
@@ -851,6 +1063,13 @@ function ReviewPage() {
                   onSupportOpenChange={setSupportOpen}
                   totalFiles={changedFiles?.length}
                   reviewStates={reviewStates}
+                  reviewedFiles={filesApproved}
+                  reviewTotal={files.data?.files.length}
+                  onReviewedChange={
+                    readOnlyView
+                      ? undefined
+                      : (path, reviewed) => setReviewState(path, reviewed ? 'approved' : undefined)
+                  }
                   filter={fileFilter}
                   onFilterChange={setFileFilter}
                   searchQuery={fileSearch}
@@ -871,7 +1090,10 @@ function ReviewPage() {
                     changeTab('changes');
                     selectTourFile(path);
                   }}
-                  onBrowseChange={setBrowsing}
+                  onBrowseChange={(next) => {
+                    setBrowsing(next);
+                    setFileFocus((current) => ({ ...current, target: undefined }));
+                  }}
                 />
               )}
               {!filesCollapsed && (
@@ -1064,6 +1286,7 @@ function ReviewPage() {
                               />
                             ) : (
                               <DiffViewer
+                                focusRequest={changesActive ? codeFocusRequest : 0}
                                 ref={diffViewer}
                                 onSelectLines={!zen && !tour.open ? openAgentForLines : undefined}
                                 agentRange={
@@ -1159,38 +1382,45 @@ function ReviewPage() {
                           )}
                         </div>
                       </div>
+                      {!readOnlyView && !tour.open && (
+                        <footer className={styles.continueFooter}>
+                          <div className={styles.resumeLabel}>
+                            <Bookmark aria-hidden />
+                            <div>
+                              <strong>
+                                {filesApproved === files.data?.files.length
+                                  ? 'All files reviewed'
+                                  : 'Your place is saved'}
+                              </strong>
+                              <span title={nextUnreviewed?.path ?? selected?.path}>
+                                {nextUnreviewed
+                                  ? `Up next · ${nextUnreviewed.path}`
+                                  : selected?.path}
+                              </span>
+                            </div>
+                          </div>
+                          <div className={styles.continueActions}>
+                            {agentPopup}
+                            {finishAction}
+                            <Button
+                              size="sm"
+                              variant="primary"
+                              iconEnd={<ArrowRight aria-hidden />}
+                              disabled={!nextUnreviewed}
+                              onClick={continueReview}
+                            >
+                              Continue review
+                            </Button>
+                          </div>
+                        </footer>
+                      )}
                     </Panel>
                   ))}
               </TabPanel>
             </div>
           </div>
-          <ReviewAgentPopup
-            open={agentOpen}
-            onOpenChange={setAgentOpen}
-            hidden={agentHidden}
-            pullRequestLabel={
-              local ? `${label} ${pullRequest.headBranch}` : pullRequestLabel(pullRequest, label)
-            }
-            local={local !== undefined}
-            context={
-              files.data && {
-                pullRequestId,
-                headSha: files.data.headSha,
-                mergeBase: files.data.mergeBase,
-                ...(changesActive &&
-                  selected && { path: selected.path, previousPath: selected.previousPath }),
-              }
-            }
-            reference={reference}
-            onComment={canCommentOnReference ? commentOnReference : undefined}
-            task={agentTask}
-            agentsLoading={agentsLoading}
-            agentsError={agentsError}
-            findings={findings}
-            findingsLoading={reviewFindings.findings.isPending}
-            findingsError={reviewFindings.findings.isError}
-            onOpenFinding={openFinding}
-          />
+          {(!changesActive || readOnlyView || tour.open || tour.planning || nothingLeft) &&
+            agentPopup}
         </>
       )}
     </Tabs>

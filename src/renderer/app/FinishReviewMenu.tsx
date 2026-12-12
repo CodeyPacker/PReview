@@ -18,6 +18,7 @@ import { plural } from '../lib/plural.ts';
 import styles from './FinishReviewMenu.module.css';
 
 export interface FinishReviewMenuProps {
+  variant?: 'primary' | 'plain';
   roundNumber?: number;
   filesApproved: number;
   filesTotal: number;
@@ -77,6 +78,7 @@ export function Action({
 
 // Everything that can end a review, in one place. Most open the dialog for that action.
 export function FinishReviewMenu({
+  variant = 'primary',
   roundNumber,
   filesApproved,
   filesTotal,
@@ -107,7 +109,7 @@ export function FinishReviewMenu({
   return (
     <Menu.Root>
       <Menu.Trigger
-        render={<Button variant="primary" size="sm" iconEnd={<ChevronDown aria-hidden />} />}
+        render={<Button variant={variant} size="sm" iconEnd={<ChevronDown aria-hidden />} />}
       >
         Finish Review
       </Menu.Trigger>

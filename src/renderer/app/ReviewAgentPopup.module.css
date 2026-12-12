@@ -29,8 +29,11 @@
 .popup {
   display: flex;
   flex-direction: column;
-  width: min(400px, var(--available-width));
-  max-height: min(580px, var(--available-height));
+  position: relative;
+  width: 440px;
+  height: 460px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
@@ -39,6 +42,10 @@
 }
 
 .header {
+  flex: none;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   display: flex;
   align-items: center;
   gap: var(--space-8);
@@ -81,6 +88,7 @@
 }
 
 .tabs {
+  flex: 1;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-height: 0;
@@ -196,4 +204,34 @@
   background: var(--surface-raised);
   color: var(--ink);
   font: inherit;
+}
+
+.inlineLauncher[hidden] {
+  display: none;
+}
+.inlineLauncher[data-popup-open] {
+  color: var(--accent-text);
+  background: var(--surface-selected);
+}
+
+.moveHandle {
+  cursor: grab;
+}
+.positioner[data-moving] .header,
+.positioner[data-moving] .moveHandle {
+  cursor: grabbing;
+}
+.resizeHandle {
+  position: absolute;
+  right: var(--space-2);
+  bottom: var(--space-2);
+  width: 24px;
+  height: 24px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 1;
+  color: var(--ink-secondary);
+}
+.body {
+  padding-bottom: var(--space-24);
 }

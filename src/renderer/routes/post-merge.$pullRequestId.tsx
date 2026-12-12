@@ -54,6 +54,7 @@ const xpGroups: { label: string; color: string; has: (award: XpTransaction) => b
     has: (award) =>
       award.reason === 'finding-resolved' && ['improvement', 'test'].includes(award.category ?? ''),
   },
+  { label: 'Questions', color: 'chart-4', has: (award) => award.reason === 'review-question' },
   { label: 'Comments', color: 'chart-4', has: (award) => award.reason === 'comment-resolved' },
   {
     label: 'Review completion',

@@ -1,6 +1,13 @@
 // FileTree: Folders and files of a list of paths, opened and closed like an editor's explorer.
 import { ChevronRight } from 'lucide-react';
-import { useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { cx } from '../../lib/cx.ts';
 import {
   allFolderPaths,
@@ -16,6 +23,7 @@ import styles from './FileTree.module.css';
 const MAX_ROWS = 1000;
 
 export interface FileTreeProps {
+  focusRequest?: number;
   className?: string;
   'aria-label': string;
   // Full paths of the files.
@@ -27,6 +35,7 @@ export interface FileTreeProps {
 }
 
 export function FileTree({
+  focusRequest = 0,
   className,
   paths,
   selectedPath,
@@ -40,6 +49,17 @@ export function FileTree({
   const [shownPath, setShownPath] = useState<string>();
   const [focusedPath, setFocusedPath] = useState<string>();
   const refs = useRef(new Map<string, HTMLElement>());
+
+  const [requestedFocus, setRequestedFocus] = useState({ request: 0, tree });
+  if (
+    requestedFocus.request !== focusRequest ||
+    (focusRequest > 0 && requestedFocus.tree !== tree)
+  ) {
+    setRequestedFocus({ request: focusRequest, tree });
+    if (selectedPath)
+      setOpened((current) => new Set([...current, ...foldersAbove(tree, selectedPath)]));
+  }
+  const completedFocus = useRef(0);
 
   // Showing another file opens the folders above it.
   if (selectedPath !== shownPath) {
@@ -58,6 +78,16 @@ export function FileTree({
     : rows.some((row) => row.node.path === selectedPath)
       ? selectedPath
       : rows[0]?.node.path;
+
+  useEffect(() => {
+    if (!focusRequest || completedFocus.current === focusRequest) return;
+    const target = selectedPath
+      ? refs.current.get(selectedPath)
+      : refs.current.get(rows[0]?.node.path ?? '');
+    if (!target) return;
+    completedFocus.current = focusRequest;
+    target.focus();
+  }, [focusRequest, selectedPath, rows]);
 
   function toggle(path: string, next: boolean) {
     setOpened((current) => {
@@ -134,6 +164,7 @@ export function FileTree({
             }}
             role="treeitem"
             title={node.path}
+            data-file-path={!folder ? node.path : undefined}
             aria-level={depth + 1}
             aria-expanded={folder ? isOpen : undefined}
             aria-selected={!folder ? node.path === selectedPath : undefined}

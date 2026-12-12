@@ -1006,14 +1006,14 @@ test('keeps syntax colors readable on soft added-file backgrounds in both themes
               string: 'rgb(180, 35, 24)',
               number: 'rgb(14, 124, 102)',
               comment: 'rgb(115, 112, 135)',
-              background: 'rgb(227, 242, 233)',
+              background: 'rgb(247, 250, 248)',
             }
           : {
               keyword: 'rgb(196, 167, 255)',
               string: 'rgb(255, 156, 143)',
               number: 'rgb(95, 211, 176)',
               comment: 'rgb(140, 137, 160)',
-              background: 'rgb(34, 54, 43)',
+              background: 'rgb(29, 33, 37)',
             };
       await expect(editor.getByText('const', { exact: true }).first()).toHaveCSS(
         'color',
@@ -1031,6 +1031,104 @@ test('keeps syntax colors readable on soft added-file backgrounds in both themes
       );
       await page.screenshot({ path: test.info().outputPath(`soft-diff-${theme}.png`) });
     }
+  } finally {
+    await app.close();
+  }
+});
+
+test('marks files from their circles without navigating and continues through unfinished support files', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Comfortable review'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [changedFile('src/a.ts'), changedFile('src/b.ts'), changedFile('src/a.test.ts')],
+      },
+      'pullRequestFiles.getDiff': changedLine,
+    });
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1440, 900));
+    await openReview(app, page);
+    await mockFileReviewMarks(app, 150);
+    const files = page.locator('#review-files');
+    const heading = page.locator('#review-file-title');
+    const b = files.getByRole('checkbox', { name: 'Reviewed: src/b.ts', exact: true });
+    await expect(heading).toHaveText('src/a.ts');
+    await b.click();
+    await expect(b).toBeChecked();
+    await expect(heading).toHaveText('src/a.ts');
+    await expect(files.getByText('1 of 3 files')).toBeVisible();
+    await b.click();
+    await expect(b).not.toBeChecked();
+    await b.click();
+    await expect(b).toBeChecked();
+    await expect
+      .poll(() => app.evaluate(() => (globalThis as { fileReviewSaves?: number }).fileReviewSaves))
+      .toBe(3);
+    await expect
+      .poll(() => page.evaluate(() => window.preview.fileReviewMarks.list(1)))
+      .toEqual([expect.objectContaining({ path: 'src/b.ts', state: 'approved' })]);
+    await page.reload();
+    await expect(b).toBeChecked();
+    await expect(heading).toHaveText('src/a.ts');
+    await files.getByRole('checkbox', { name: 'Hide reviewed', exact: true }).check();
+    await expect(files.getByRole('button', { name: /src\/b.ts/ })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Continue review', exact: true }).click();
+    await expect(heading).toHaveText('src/a.test.ts');
+    await expect(files.getByRole('button', { name: 'Tests, stories & generated' })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await files.getByRole('checkbox', { name: 'Hide reviewed', exact: true }).check();
+    await files.getByRole('checkbox', { name: 'Hide reviewed', exact: true }).uncheck();
+    await expect
+      .poll(() =>
+        files.evaluate(
+          (el) =>
+            el
+              .getAnimations({ subtree: true })
+              .filter((animation) => animation.playState === 'running').length,
+        ),
+      )
+      .toBe(0);
+    await expect
+      .poll(async () => {
+        const highlight = await files.locator('li[aria-hidden="true"]').first().boundingBox();
+        const selected = await files.locator('[data-file-row][data-current="true"]').boundingBox();
+        return highlight && selected ? Math.abs(highlight.y - selected.y) : 999;
+      })
+      .toBeLessThan(1);
+    await page.screenshot({ path: test.info().outputPath('calm-review.png') });
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await expect
+      .poll(() =>
+        page
+          .locator('html')
+          .evaluate(
+            (el) =>
+              el
+                .getAnimations({ subtree: true })
+                .filter(
+                  (animation) =>
+                    animation instanceof CSSTransition && animation.playState === 'running',
+                ).length,
+          ),
+      )
+      .toBe(0);
+    await page.screenshot({ path: test.info().outputPath('calm-review-dark.png') });
+    // Both the footer and the editor stay inside a desktop window.
+    expect(
+      await page
+        .locator('footer')
+        .evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+    ).toBe(true);
+    await page.getByRole('button', { name: 'Finish Review', exact: true }).click();
+    await expect(page.getByRole('menu')).toBeVisible();
   } finally {
     await app.close();
   }
@@ -1091,6 +1189,13 @@ test('keeps split view at window size and toggles review panels independently', 
     );
     const files = page.locator('#review-files');
     const nav = page.locator('#main-sidebar');
+    if (process.platform === 'darwin') {
+      expect((await files.boundingBox())!.y).toBeGreaterThanOrEqual(40);
+      await page.locator('html').evaluate((el) => el.setAttribute('data-window-full-screen', ''));
+      await expect.poll(async () => (await files.boundingBox())!.y).toBeLessThan(20);
+      await page.locator('html').evaluate((el) => el.removeAttribute('data-window-full-screen'));
+    }
+
     const original = page.locator('.original-in-monaco-diff-editor');
     const modified = page.locator('.modified-in-monaco-diff-editor');
     // A review opens with its navigation and file tree visible.
@@ -1177,7 +1282,7 @@ test('keeps split view at window size and toggles review panels independently', 
       .toBe(true);
     const indicatorAlignment = async () => {
       const highlight = await fileIndicator.boundingBox();
-      const row = await files.locator('button[aria-current="true"]').boundingBox();
+      const row = await files.locator('[data-file-row][data-current="true"]').boundingBox();
       return highlight && row
         ? Math.abs(highlight.y - row.y) + Math.abs(highlight.height - row.height)
         : 999;
@@ -1395,7 +1500,256 @@ test('keeps split view at window size and toggles review panels independently', 
   }
 });
 
-test('configures review shortcuts and scrolls without focusing the code', async () => {
+test('approves the focused tree file before the open file and keeps filtered tree focus', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Focused approval'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [changedFile('a.ts'), changedFile('b.ts'), changedFile('c.ts')],
+      },
+      'pullRequestFiles.getDiff': changedLine,
+    });
+    await openReview(app, page);
+    const files = page.locator('#review-files');
+    const title = page.locator('#review-file-title');
+    const a = files.getByRole('checkbox', { name: 'Reviewed: a.ts', exact: true });
+    const b = files.getByRole('checkbox', { name: 'Reviewed: b.ts', exact: true });
+    const bRow = files.getByRole('button', { name: /b.ts/ });
+    const cRow = files.getByRole('button', { name: /c.ts/ });
+    await expect(title).toHaveText('a.ts');
+    await page.keyboard.press('Control+h');
+    await page.keyboard.press('j');
+    await expect(bRow).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await expect(b).toBeChecked();
+    await expect(a).not.toBeChecked();
+    await expect(title).toHaveText('a.ts');
+    await expect(bRow).toBeFocused();
+    const notice = page.locator('[data-approval-notice]');
+    await expect(notice).toContainText('Approved b.ts');
+    await notice.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(b).not.toBeChecked();
+    await expect(notice).toHaveCount(0);
+    await bRow.focus();
+    await page.keyboard.press('Control+a');
+    await expect(b).toBeChecked();
+    await page.keyboard.press('Control+a');
+    await expect(b).not.toBeChecked();
+    await expect(title).toHaveText('a.ts');
+    await page.keyboard.press('Control+l');
+    await expect(
+      page.locator('.modified-in-monaco-diff-editor .native-edit-context'),
+    ).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await expect(a).toBeChecked();
+    await expect(title).toHaveText('b.ts');
+    const hide = files.getByRole('checkbox', { name: 'Hide reviewed', exact: true });
+    await hide.check();
+    await bRow.focus();
+    await page.keyboard.press('Control+a');
+    await expect(bRow).toHaveCount(0);
+    await expect(cRow).toBeFocused();
+    await expect(notice).toContainText('Approved b.ts');
+    await notice.getByRole('button', { name: 'Undo', exact: true }).click();
+    await expect(bRow).toBeVisible();
+    await bRow.focus();
+    await page.keyboard.press('Control+a');
+    await expect(bRow).toHaveCount(0);
+    await expect(cRow).toBeFocused();
+    await page.keyboard.press('Control+a');
+    await expect(cRow).toHaveCount(0);
+    await expect(hide).toBeFocused();
+    await expect(files.getByText('3 of 3 files')).toBeVisible();
+  } finally {
+    await app.close();
+  }
+});
+
+test('jumps to tree and code boundaries, visits diff sections, and shows shortcut help', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    const original = Array.from({ length: 300 }, (_, i) => `const line${i} = 1;`);
+    const modified = original.map((line, i) =>
+      [29, 149, 269].includes(i) ? line.replace('= 1', '= 2') : line,
+    );
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Motion shortcuts'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [changedFile('a.ts'), changedFile('b.ts'), changedFile('c.ts')],
+      },
+      'pullRequestFiles.getDiff': {
+        original: original.join('\n'),
+        modified: modified.join('\n'),
+        unavailable: null,
+      },
+    });
+    await openReview(app, page);
+    const files = page.locator('#review-files');
+    const a = files.getByRole('button', { name: /a.ts/ });
+    const c = files.getByRole('button', { name: /c.ts/ });
+    await expect(page.locator('#review-file-title')).toHaveText('a.ts');
+    await page.keyboard.press('Control+h');
+    await expect(a).toBeFocused();
+    await page.keyboard.press('Shift+g');
+    await expect(c).toBeFocused();
+    await page.keyboard.press('g');
+    await page.keyboard.press('g');
+    await expect(a).toBeFocused();
+    await expect(page.locator('#review-file-title')).toHaveText('a.ts');
+    await page.keyboard.press('Control+l');
+    const input = page.locator('.modified-in-monaco-diff-editor .native-edit-context');
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Shift+g');
+    const cursorLine = page.locator('.modified-in-monaco-diff-editor .active-line-number');
+    await expect(cursorLine).toHaveText('300');
+    await page.keyboard.press('g');
+    await page.keyboard.press('g');
+    // The unchanged opening lines stay folded. The cursor lands on the first visible line.
+    await expect(cursorLine).toHaveText('27');
+    await page.keyboard.press(']');
+    await expect(cursorLine).toHaveText('30');
+    await page.keyboard.press(']');
+    await expect(cursorLine).toHaveText('150');
+    await page.keyboard.press('[');
+    await expect(cursorLine).toHaveText('30');
+    await page.keyboard.press('?');
+    const help = page.getByRole('dialog', { name: 'Review shortcuts' });
+    await expect(help).toBeVisible();
+    await expect(help.getByRole('rowheader', { name: 'Ctrl+A', exact: true })).toBeVisible();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Escape');
+    await expect(help).toHaveCount(0);
+    await expect(
+      files.getByRole('checkbox', { name: 'Reviewed: a.ts', exact: true }),
+    ).not.toBeChecked();
+
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Control+Shift+f');
+    const search = files.getByRole('searchbox', { name: 'Search repository files' });
+    await search.fill('g?[]G');
+    await expect(search).toHaveValue('g?[]G');
+    await expect(help).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('uses Neovim motions for repository search, tree focus, and half-page scrolling', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    await mockIpc(app, {
+      'pullRequests.list': pullRequestsState('Keyboard review'),
+      'pullRequestFiles.list': {
+        headSha: 'abcdef1',
+        mergeBase: 'abcdef0',
+        files: [changedFile('src/a.ts'), changedFile('src/folder/b.ts'), changedFile('src/c.ts')],
+      },
+      'pullRequestFiles.listCommits': [],
+      'pullRequestFiles.listRepositoryFiles': {
+        headSha: 'abcdef1',
+        paths: ['src/a.ts', 'src/folder/b.ts', 'src/c.ts'],
+        truncated: false,
+      },
+      'pullRequestFiles.getDiff': {
+        original: Array.from({ length: 300 }, (_, i) => `const line${i} = 1;`).join('\n'),
+        modified: Array.from({ length: 300 }, (_, i) => `const line${i} = 2;`).join('\n'),
+        unavailable: null,
+      },
+      'reviewRounds.sync': [],
+    });
+    await openReview(app, page);
+    const files = page.locator('#review-files');
+    const title = page.locator('#review-file-title');
+    const editor = page.locator('.modified-in-monaco-diff-editor');
+    const scrollTop = () =>
+      editor
+        .locator('.scrollbar.vertical .slider')
+        .evaluate((el) => parseFloat((el as HTMLElement).style.top));
+    await expect(title).toHaveText('src/a.ts');
+    await page.keyboard.press('Control+h');
+    const a = files.getByRole('button', { name: /src\/a.ts/ });
+    const b = files.getByRole('button', { name: /src\/folder\/b.ts/ });
+    await expect(a).toBeFocused();
+    await page.keyboard.press('j');
+    await expect(b).toBeFocused();
+    await expect(title).toHaveText('src/a.ts');
+    await page.keyboard.press('k');
+    await expect(a).toBeFocused();
+    await page.keyboard.press('j');
+    await page.keyboard.press('Enter');
+    await expect(title).toHaveText('src/folder/b.ts');
+    await page.keyboard.press('Control+h');
+    await expect(b).toBeFocused();
+    const start = await scrollTop();
+    await page.keyboard.press('j');
+    expect(await scrollTop()).toBe(start);
+    await page.keyboard.press('Control+d');
+    await expect.poll(scrollTop).toBeGreaterThan(start + 5);
+    await page.keyboard.press('Control+u');
+    await expect.poll(scrollTop).toBe(start);
+    await page.keyboard.press('Control+l');
+    await expect(editor.locator('.native-edit-context')).toBeFocused();
+    await page.keyboard.press('j');
+    await expect.poll(scrollTop).toBeGreaterThan(start);
+    await page.keyboard.press('k');
+    await expect.poll(scrollTop).toBe(start);
+    await page.getByRole('button', { name: 'Collapse changed files', exact: true }).click();
+    await page.keyboard.press('Control+h');
+    await expect(files).toBeVisible();
+    await expect(b).toBeFocused();
+    for (const shortcut of ['Control+Shift+f', 'Meta+Shift+f', 'Alt+Shift+f']) {
+      await page.keyboard.press(shortcut);
+      await expect(files.getByRole('radio', { name: 'Repository', exact: true })).toBeChecked();
+      const search = files.getByRole('searchbox', { name: 'Search repository files' });
+      await expect(search).toBeFocused();
+      await search.fill('c.ts');
+      await page.keyboard.press('Control+l');
+      await expect(editor.locator('.native-edit-context')).toBeFocused();
+      await expect(title).toHaveText('src/folder/b.ts');
+      await page.keyboard.press('Control+h');
+      const current = files.getByRole('treeitem').filter({ hasText: 'b.ts' });
+      await expect(current).toBeFocused();
+      await page.keyboard.press('k');
+      await expect(files.getByRole('treeitem', { name: 'folder', exact: true })).toBeFocused();
+      await page.keyboard.press('j');
+      await expect(current).toBeFocused();
+    }
+    await page.getByRole('tab', { name: 'Summary', exact: true }).click();
+    await page.keyboard.press('Control+l');
+    await expect(editor.locator('.native-edit-context')).toBeFocused();
+    await page.getByRole('tab', { name: 'Summary', exact: true }).click();
+    await page.keyboard.press('Control+Shift+f');
+    await expect(page.getByRole('tab', { name: /^Changes/ })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    await expect(files.getByRole('searchbox', { name: 'Search repository files' })).toBeFocused();
+    await page.getByRole('button', { name: 'Enter Zen mode', exact: true }).click();
+    await expect(files).toBeHidden();
+    await page.keyboard.press('Control+Shift+f');
+    await expect(files).toBeVisible();
+    await expect(files.getByRole('searchbox', { name: 'Search repository files' })).toBeFocused();
+    await files.getByRole('radio', { name: 'Text', exact: true }).click();
+    await page.keyboard.press('Control+Shift+f');
+    await expect(files.getByRole('radio', { name: 'File names', exact: true })).toBeChecked();
+    await expect(files.getByRole('searchbox', { name: 'Search repository files' })).toBeFocused();
+  } finally {
+    await app.close();
+  }
+});
+
+test('configures review shortcuts and scrolls only when the code has focus', async () => {
   const app = await launch();
   try {
     const page = await app.firstWindow();
@@ -1461,6 +1815,9 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     const thumbTop = () => thumb.evaluate((el) => parseFloat((el as HTMLElement).style.top));
     const startTop = await thumbTop();
     await page.keyboard.press('j');
+    expect(await thumbTop()).toBe(startTop);
+    await modified.locator('.native-edit-context').focus();
+    await page.keyboard.press('j');
     await page.keyboard.press('j');
     await page.keyboard.press('j');
     await expect.poll(thumbTop).toBeGreaterThan(startTop);
@@ -1483,6 +1840,7 @@ test('configures review shortcuts and scrolls without focusing the code', async 
     await page.getByRole('tab', { name: /^Changes/ }).click();
     await expect(thumb).toBeVisible();
     await expect.poll(thumbTop).toBe(releasedTop);
+    await modified.locator('.native-edit-context').focus();
     await page.keyboard.down('k');
     await expect.poll(thumbTop).toBe(startTop);
     await page.keyboard.up('k');
@@ -2654,6 +3012,16 @@ test('opens the agent on diff lines and offers a draft comment on the selection'
 
     await original.locator('.line-numbers').getByText('2', { exact: true }).click();
     await expect(input).toBeFocused();
+    const selectedLine = (await original
+      .locator('.line-numbers')
+      .getByText('2', { exact: true })
+      .boundingBox())!;
+    await expect
+      .poll(async () => {
+        const box = await panel.boundingBox();
+        return box ? Math.abs(box.y - (selectedLine.y + selectedLine.height + 8)) : 999;
+      })
+      .toBeLessThan(3);
     await expect(panel.getByText('a.ts:2', { exact: true })).toBeVisible();
     await expect(panel.getByText('Before', { exact: true })).toBeVisible();
     await expect(original.locator(highlightedLines)).toHaveCount(1);
@@ -2696,14 +3064,78 @@ test('opens the agent on diff lines and offers a draft comment on the selection'
       question: 'What changed on these lines?',
       history: [],
     });
+    const beforeMove = (await panel.boundingBox())!;
+    const move = (await panel
+      .getByRole('button', { name: 'Move review agent', exact: true })
+      .boundingBox())!;
+    await page.mouse.move(move.x + move.width / 2, move.y + move.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(move.x + move.width / 2 - 140, move.y + move.height / 2 + 30, {
+      steps: 6,
+    });
+    await page.mouse.up();
+    await expect.poll(async () => (await panel.boundingBox())!.x).toBeLessThan(beforeMove.x - 100);
+    const beforeResize = (await panel.boundingBox())!;
+    const resize = (await panel
+      .getByRole('button', { name: 'Resize review agent', exact: true })
+      .boundingBox())!;
+    await page.mouse.move(resize.x + resize.width / 2, resize.y + resize.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(resize.x + resize.width / 2 + 90, resize.y + resize.height / 2 + 40, {
+      steps: 6,
+    });
+    await page.mouse.up();
+    await expect
+      .poll(async () => (await panel.boundingBox())!.width)
+      .toBeGreaterThan(beforeResize.width + 60);
+    const enlarged = (await panel.boundingBox())!;
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const saved = JSON.parse(localStorage.getItem('preview.reviewAgentSize') ?? 'null') as {
+            width?: number;
+          } | null;
+          return saved?.width;
+        }),
+      )
+      .toBeCloseTo(enlarged.width, 0);
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(modified.locator(highlightedLines)).toHaveCount(0);
     await page.getByRole('button', { name: 'Open review agent' }).click();
     await expect(modified.locator(highlightedLines)).toHaveCount(3);
+    await expect
+      .poll(async () => (await panel.boundingBox())!.width)
+      .toBeCloseTo(enlarged.width, 0);
+    await page.screenshot({ path: test.info().outputPath('movable-review-agent.png') });
     await panel.getByRole('button', { name: 'Leave a line comment' }).click();
     await expect(panel).toBeHidden();
     await expect(page.getByRole('textbox', { name: 'Comment on new lines 1–3' })).toBeFocused();
+    await page.reload();
+    await page.getByRole('button', { name: 'Open review agent' }).click();
+    await expect
+      .poll(async () => (await panel.boundingBox())!.width)
+      .toBeCloseTo(enlarged.width, 0);
+    await panel
+      .getByRole('button', { name: 'Resize review agent', exact: true })
+      .press('ArrowLeft');
+    await expect
+      .poll(async () => (await panel.boundingBox())!.width)
+      .toBeCloseTo(enlarged.width - 10, 0);
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.setSize(1024, 680));
+    await expect
+      .poll(() =>
+        panel.evaluate((el) => {
+          const rect = el.getBoundingClientRect();
+          return (
+            rect.left >= 11 &&
+            rect.top >= 11 &&
+            rect.right <= innerWidth - 11 &&
+            rect.bottom <= innerHeight - 11
+          );
+        }),
+      )
+      .toBe(true);
   } finally {
     await app.close();
   }
@@ -2982,7 +3414,9 @@ test('shows the Summary and switches to and from the diff without losing the sel
     else expect(Math.abs(sidebarTop - summaryTop)).toBeLessThan(1);
     expect(tabsBox.y).toBeGreaterThanOrEqual(8);
     const filesBox = (await page.locator('#review-files').boundingBox())!;
-    expect(Math.abs(filesBox.y - summaryTop)).toBeLessThan(1);
+    expect(
+      Math.abs(filesBox.y - (process.platform === 'darwin' ? sidebarTop : summaryTop)),
+    ).toBeLessThan(1);
     expect(tabsBox.y).toBeGreaterThan(filesBox.y);
     expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(filesBox.x + filesBox.width);
 
@@ -3005,7 +3439,10 @@ test('shows the Summary and switches to and from the diff without losing the sel
       await expect(page.locator('[data-tab-indicator]').first()).toHaveCSS('height', '32px');
       expect(
         Math.abs(
-          (await summary.boundingBox())!.y - (await page.locator('#review-files').boundingBox())!.y,
+          (process.platform === 'darwin'
+            ? (await page.locator('#main-sidebar').boundingBox())!.y
+            : (await summary.boundingBox())!.y) -
+            (await page.locator('#review-files').boundingBox())!.y,
         ),
       ).toBeLessThan(1);
       await page.screenshot({ path: test.info().outputPath(`review-header-${width}.png`) });
@@ -3089,7 +3526,10 @@ test('shows the Summary and switches to and from the diff without losing the sel
     const diffPanel = page.getByRole('region', { name: 'b.ts', exact: true });
     expect(
       Math.abs(
-        (await diffPanel.boundingBox())!.y - (await page.locator('#review-files').boundingBox())!.y,
+        (process.platform === 'darwin'
+          ? (await page.locator('#main-sidebar').boundingBox())!.y
+          : (await diffPanel.boundingBox())!.y) -
+          (await page.locator('#review-files').boundingBox())!.y,
       ),
     ).toBeLessThan(1);
     await page.getByRole('button', { name: 'Collapse changed files', exact: true }).click();
@@ -3170,6 +3610,16 @@ test('keeps a pull request with thousands of files quick to scroll and select', 
       'title',
       'src/part39/file2999.ts',
     );
+    await list.evaluate((element) => {
+      element.scrollTop = 0;
+    });
+    await page.keyboard.press('Control+h');
+    await expect(last).toBeFocused();
+    await page.keyboard.press('g');
+    await page.keyboard.press('g');
+    await expect(list.locator('button[title="src/part0/file0.ts"]')).toBeFocused();
+    await page.keyboard.press('Shift+g');
+    await expect(last).toBeFocused();
     await page.screenshot({ path: test.info().outputPath('large-pr.png') });
   } finally {
     await app.close();
@@ -3193,7 +3643,14 @@ test('browses a file the pull request does not change', async () => {
       ],
       'pullRequestFiles.listRepositoryFiles': {
         headSha: 'abcdef1',
-        paths: ['a.ts', 'b.ts', 'docs/README.md'],
+        paths: [
+          'a.ts',
+          'b.ts',
+          'docs/README.md',
+          'src/jump/list.js',
+          'src/jump/utils/list.js',
+          'src/other/list.js',
+        ],
         truncated: false,
       },
       'pullRequestFiles.getDiff': changedLine,
@@ -3229,6 +3686,21 @@ test('browses a file the pull request does not change', async () => {
     await expect(page.getByRole('button', { name: 'Approve file', exact: true })).toBeDisabled();
     await expect(page.getByRole('radio', { name: 'Split' })).toBeDisabled();
 
+    const field = files.getByRole('searchbox', { name: 'Search repository files' });
+    await field.fill('jump/list.js');
+    await expect(tree.getByTitle('src/jump/list.js', { exact: true })).toBeVisible();
+    await expect(tree.getByTitle('src/jump/utils/list.js', { exact: true })).toBeVisible();
+    await expect(tree.getByTitle('src/other/list.js', { exact: true })).toHaveCount(0);
+    await tree.getByTitle('src/jump/list.js', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'src/jump/list.js', exact: true }),
+    ).toBeVisible();
+    await field.fill('jump\\list.js');
+    await expect(tree.getByTitle('src/jump/utils/list.js', { exact: true })).toBeVisible();
+    await tree.getByTitle('src/jump/utils/list.js', { exact: true }).click();
+    await expect(
+      page.getByRole('heading', { name: 'src/jump/utils/list.js', exact: true }),
+    ).toBeVisible();
     await files.getByRole('radio', { name: 'Changed' }).click();
     await expect(files.getByRole('button', { name: /a.ts/ })).toBeVisible();
   } finally {
@@ -4161,16 +4633,16 @@ for (const tourProvider of ['claude', 'codex'] as const) {
       await expect(tree.getByRole('heading', { name: 'Other changed files' })).toBeVisible();
       const supportGroup = tree.getByRole('button', { name: /Tests, stories & generated/ });
       await expect(supportGroup).toHaveAttribute('aria-expanded', 'false');
-      await expect(tree.locator('ul > li > button[title]')).toHaveCount(3);
+      await expect(tree.locator('ul > li button[title]')).toHaveCount(3);
       expect(
         await tree
-          .locator('ul > li > button[title]')
+          .locator('ul > li button[title]')
           .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title'))),
       ).toEqual(['a.ts', 'b.test.ts', 'other.ts']);
       await supportGroup.click();
       expect(
         await tree
-          .locator('ul > li > button[title]')
+          .locator('ul > li button[title]')
           .evaluateAll((buttons) => buttons.map((button) => button.getAttribute('title'))),
       ).toEqual([
         'a.ts',
@@ -4342,6 +4814,18 @@ test('keeps a dismissed PR hidden until it is restored', async () => {
     await expect(
       page.getByRole('heading', { name: 'Updated PR from another author', exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Review', exact: true })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Open in GitHub', exact: true })).toHaveCount(0);
+    const more = page.getByRole('button', { name: 'More pull request actions', exact: true });
+    await more.click();
+    await expect(
+      page.getByRole('menuitem', { name: 'Open in GitHub', exact: true }),
+    ).toHaveAttribute('href', state.pullRequests[0]!.url);
+    await expect(
+      page.getByRole('menuitem', { name: 'Close pull request', exact: true }),
+    ).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(more).toBeFocused();
     await page.getByRole('button', { name: 'Restore to Inbox', exact: true }).click();
     await expect(page.getByText('No dismissed pull requests.', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Back to Inbox', exact: true }).click();
@@ -4349,6 +4833,62 @@ test('keeps a dismissed PR hidden until it is restored', async () => {
     await page.reload();
     await expect(page.getByRole('button', { name: /^Open review for #7/ })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Dismissed (1)', exact: true })).toHaveCount(0);
+  } finally {
+    await app.close();
+  }
+});
+
+test('keeps Inbox actions compact and opens close confirmation from the overflow menu', async () => {
+  const app = await launch();
+  try {
+    const page = await app.firstWindow();
+    await dismissGitHubPrompt(page);
+    const state = pullRequestsState('My pull request');
+    await mockIpc(app, {
+      'pullRequests.list': {
+        ...state,
+        pullRequests: state.pullRequests.map((pull) => ({
+          ...pull,
+          author: { login: 'me', avatarUrl: '', bot: false },
+        })),
+      },
+      'github.getAuth': { accounts: [{ login: 'me', name: null, avatarUrl: '', source: 'oauth' }] },
+      'repositories.list': {
+        repositories: [
+          {
+            id: 1,
+            path: '/code/app',
+            name: 'app',
+            remoteUrl: 'https://github.com/octo/app.git',
+            github: { owner: 'octo', name: 'app' },
+            account: { login: 'me', manual: false },
+            status: 'available',
+            settings: { monitored: true, includeDrafts: true, includeAutomated: true },
+          },
+        ],
+        scanning: false,
+      },
+      'pullRequestFiles.getDescription': 'A pull request.',
+      'pullRequestFiles.list': { headSha: 'abcdef1', mergeBase: 'abcdef0', files: [] },
+      'pullRequestFiles.listCommits': [],
+    });
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Open Review', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Dismiss', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Close', exact: true })).toHaveCount(0);
+    const more = page.getByRole('button', { name: 'More pull request actions', exact: true });
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const github = page.getByRole('menuitem', { name: 'Open in GitHub', exact: true });
+    await expect(github).toHaveAttribute('href', state.pullRequests[0]!.url);
+    await expect(github).toHaveAttribute('target', '_blank');
+    await page.getByRole('menuitem', { name: 'Close pull request', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Close pull request #7?' });
+    await expect(dialog).toBeVisible();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'My pull request', exact: true })).toBeVisible();
   } finally {
     await app.close();
   }

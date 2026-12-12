@@ -7,6 +7,7 @@ import { Action } from './FinishReviewMenu.tsx';
 import styles from './FinishReviewMenu.module.css';
 
 export interface FinishLocalReviewMenuProps {
+  variant?: 'primary' | 'plain';
   roundNumber?: number;
   filesApproved: number;
   filesTotal: number;
@@ -34,6 +35,7 @@ const both = (drafts: number, findings: number) =>
 
 // Everything that can end the review of a branch that isn't a pull request yet.
 export function FinishLocalReviewMenu({
+  variant = 'primary',
   roundNumber,
   filesApproved,
   filesTotal,
@@ -67,7 +69,7 @@ export function FinishLocalReviewMenu({
   return (
     <Menu.Root>
       <Menu.Trigger
-        render={<Button variant="primary" size="sm" iconEnd={<ChevronDown aria-hidden />} />}
+        render={<Button variant={variant} size="sm" iconEnd={<ChevronDown aria-hidden />} />}
       >
         Finish Review
       </Menu.Trigger>

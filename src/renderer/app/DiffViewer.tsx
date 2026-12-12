@@ -15,6 +15,7 @@ import type { ReviewThread } from '../../shared/contracts/pull-request-reviews.t
 import type { DiffSide, ReviewDraft } from '../../shared/contracts/review-drafts.ts';
 import { definePreviewTheme, monaco, monoFont } from './monaco.ts';
 import styles from './DiffViewer.module.css';
+import type { SelectionBounds } from '../lib/reviewAgentPosition.ts';
 import {
   DraftCard,
   DraftComposer,
@@ -41,6 +42,9 @@ export interface DiffViewerHandle {
   startScroll: (direction: -1 | 1) => void;
   stopScroll: () => void;
   cancelScroll: () => void;
+  scrollPage: (direction: -1 | 1) => void;
+  jumpBoundary: (edge: 'first' | 'last') => void;
+  jumpChange: (direction: -1 | 1) => void;
   // Opens a comment on the selected lines, or the line with the cursor.
   commentOnSelection: () => void;
 }
@@ -65,6 +69,7 @@ export interface DiffViewerDrafts {
 const FONT_SIZES: Record<FontSize, number> = { small: 12, default: 13, large: 15 };
 
 export interface DiffViewerProps {
+  focusRequest?: number;
   ref?: Ref<DiffViewerHandle>;
   fontSize?: FontSize;
   wordWrap?: boolean;
@@ -78,7 +83,13 @@ export interface DiffViewerProps {
   // Where a newly shown file starts, in pixels from the top.
   initialScrollTop?: number;
   onScrollChange?: (scrollTop: number) => void;
-  onSelectLines?: (side: DiffSide, first: number, last: number, canComment: boolean) => void;
+  onSelectLines?: (
+    side: DiffSide,
+    first: number,
+    last: number,
+    canComment: boolean,
+    anchor?: SelectionBounds,
+  ) => void;
   agentRange?: { side: DiffSide; first: number; last: number };
   searchQuery?: string;
   searchMatch?: FileSearchMatch;
@@ -124,6 +135,7 @@ function createModel(scheme: string, path: string, text: string): monaco.editor.
 // A read-only Monaco diff of one file.
 export function DiffViewer({
   ref,
+  focusRequest = 0,
   fontSize = 'default',
   wordWrap = false,
   path,
@@ -142,6 +154,7 @@ export function DiffViewer({
   drafts,
   threads,
 }: DiffViewerProps) {
+  const completedFocus = useRef(0);
   const themeVersion = useThemeVersion();
   const theme = `preview-${themeVersion}`;
 
@@ -182,13 +195,86 @@ export function DiffViewer({
   const hasLineAction = useEffectEvent(() => onSelectLines !== undefined);
   const reportSelection = useEffectEvent((side: DiffSide, selection: monaco.Selection) => {
     const { first, last } = selectedLines(selection);
-    onSelectLines?.(side, first, last, canComment(side, first, last));
+    const code =
+      side === 'original'
+        ? editor.current?.getOriginalEditor()
+        : editor.current?.getModifiedEditor();
+    const bounds = code?.getDomNode()?.getBoundingClientRect();
+    const start = code?.getScrolledVisiblePosition(selection.getStartPosition());
+    const end = code?.getScrolledVisiblePosition({
+      lineNumber: last,
+      column:
+        selection.endLineNumber === last
+          ? selection.endColumn
+          : (code.getModel()?.getLineMaxColumn(last) ?? 1),
+    });
+    const anchor =
+      bounds && (start || end)
+        ? {
+            left: bounds.left + Math.min(start?.left ?? end!.left, end?.left ?? start!.left),
+            right: bounds.left + Math.max(start?.left ?? end!.left, end?.left ?? start!.left),
+            top: Math.max(bounds.top, bounds.top + (start?.top ?? end!.top)),
+            bottom: Math.min(
+              bounds.bottom,
+              bounds.top + (end?.top ?? start!.top) + (end?.height ?? start!.height),
+            ),
+          }
+        : undefined;
+    onSelectLines?.(side, first, last, canComment(side, first, last), anchor);
   });
 
   useImperativeHandle(ref, () => ({
     startScroll: (direction) => scroller.current?.start(direction),
     stopScroll: () => scroller.current?.stop(),
     cancelScroll: () => scroller.current?.cancel(),
+    scrollPage: (direction) => {
+      const height = editor.current?.getModifiedEditor().getLayoutInfo().height ?? 0;
+      scroller.current?.scrollBy((direction * height) / 2);
+    },
+    jumpBoundary: (edge) => {
+      const diff = editor.current;
+      if (!diff) return;
+      scroller.current?.cancel();
+      const code =
+        !unified && diff.getOriginalEditor().hasTextFocus()
+          ? diff.getOriginalEditor()
+          : diff.getModifiedEditor();
+      const line = edge === 'first' ? 1 : (code.getModel()?.getLineCount() ?? 1);
+      code.setPosition({ lineNumber: line, column: 1 });
+      code.revealLineInCenter(
+        line,
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? monaco.editor.ScrollType.Immediate
+          : monaco.editor.ScrollType.Smooth,
+      );
+    },
+    jumpChange: (direction) => {
+      const diff = editor.current;
+      if (!diff) return;
+      const before = !unified && diff.getOriginalEditor().hasTextFocus();
+      const code = before ? diff.getOriginalEditor() : diff.getModifiedEditor();
+      const lines = [
+        ...new Set(
+          (diff.getLineChanges() ?? []).map((change) =>
+            Math.max(1, before ? change.originalStartLineNumber : change.modifiedStartLineNumber),
+          ),
+        ),
+      ];
+      const current = code.getPosition()?.lineNumber ?? 1;
+      const line =
+        direction === 1
+          ? lines.find((line) => line > current)
+          : [...lines].reverse().find((line) => line < current);
+      if (line === undefined) return;
+      scroller.current?.cancel();
+      code.setPosition({ lineNumber: line, column: 1 });
+      code.revealLineInCenter(
+        line,
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? monaco.editor.ScrollType.Immediate
+          : monaco.editor.ScrollType.Smooth,
+      );
+    },
     commentOnSelection: () => {
       const diffEditor = editor.current;
       if (!diffEditor) return;
@@ -582,6 +668,14 @@ export function DiffViewer({
       subscription.dispose();
     };
   }, [tourStart, tourEnd, tourSide, tourVisit, modelVersion, mode, path]);
+
+  useEffect(() => {
+    if (!focusRequest || completedFocus.current === focusRequest) return;
+    const code = editor.current?.getModifiedEditor();
+    if (!code?.getDomNode()?.getClientRects().length) return;
+    code.focus();
+    if (code.hasTextFocus()) completedFocus.current = focusRequest;
+  }, [focusRequest, modelVersion]);
 
   useEffect(() => {
     // Monaco themes can't be changed in place, so each theme change defines a new one.

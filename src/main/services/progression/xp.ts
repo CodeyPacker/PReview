@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import type { AskReviewQuestion } from '../../../shared/contracts/review-questions.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { AgentReport } from '../../../shared/contracts/agent-tasks.ts';
 import {
@@ -11,6 +13,7 @@ import {
   outfitsFor,
   weaponsFor,
   REVIEW_COMPLETED_XP,
+  REVIEW_QUESTION_XP,
   reviewTimeMultiplier,
   type CharacterId,
   type OutfitId,
@@ -218,6 +221,23 @@ export function awardReviewCompletion(db: DatabaseSync, pullRequestId: number): 
     reason: 'review-completed',
     baseXp: REVIEW_COMPLETED_XP,
     pullRequestId,
+  });
+}
+
+// A successfully answered question about a file earns a small bonus. Retrying the same
+// question on the same code keeps its award, regardless of conversation history.
+export function awardReviewQuestion(db: DatabaseSync, input: AskReviewQuestion): boolean {
+  if (!input.path) return false;
+  const question = input.question.trim().replace(/\s+/g, ' ').toLowerCase();
+  const reference = 'side' in input ? [input.side, input.first, input.last] : [];
+  const hash = createHash('sha256')
+    .update(JSON.stringify([input.headSha, input.mergeBase, input.path, ...reference, question]))
+    .digest('hex');
+  return award(db, {
+    key: (repository, number) => `question:${repository.toLowerCase()}#${number}:${hash}`,
+    reason: 'review-question',
+    baseXp: REVIEW_QUESTION_XP,
+    pullRequestId: input.pullRequestId,
   });
 }
 

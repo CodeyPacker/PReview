@@ -29,6 +29,16 @@ export function GlobalSearch() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing || event.repeat || event.altKey || event.shiftKey) return;
       if (event.key.toLowerCase() !== 'k' || !(event.metaKey || event.ctrlKey)) return;
+      // Ctrl+K moves up in the focused file tree. Cmd+K still opens global search.
+      if (
+        event.ctrlKey &&
+        !event.metaKey &&
+        event.target instanceof Element &&
+        event.target.closest('#review-files') &&
+        event.target.closest('[role="treeitem"], [data-file-row], button[title]')
+      )
+        return;
+
       event.preventDefault();
       event.stopPropagation();
       setOpen(true);

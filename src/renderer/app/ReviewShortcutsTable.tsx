@@ -10,8 +10,10 @@ import {
   changeReviewKey,
   reviewActionLabels,
   reviewShortcutLabel,
+  reviewShortcutConflict,
 } from '../lib/reviewShortcuts.ts';
 import styles from './ReviewShortcutsTable.module.css';
+import { reviewMotionRows } from '../lib/reviewShortcuts.ts';
 
 export interface ReviewShortcutsTableProps {
   leader: ReviewLeader;
@@ -47,7 +49,7 @@ export function ReviewShortcutsTable({
       setError(undefined);
       return;
     }
-    const result = changeReviewKey(keys, action, event.code);
+    const result = changeReviewKey(keys, action, event.code, leader);
     setError(result.error);
     if (result.error !== undefined) return;
     setCapturing(undefined);
@@ -85,13 +87,22 @@ export function ReviewShortcutsTable({
                     : reviewShortcutLabel(leader, keys[action], mac)}
                 </Button>
               </td>
-              <td>{reviewActionLabels[action]}</td>
+              <td>
+                {reviewActionLabels[action]}
+                {reviewShortcutConflict(leader, keys[action]) && (
+                  <span className={styles.conflict}>
+                    {reviewShortcutConflict(leader, keys[action])}
+                  </span>
+                )}
+              </td>
             </tr>
           ))}
-          <tr>
-            <td>J / K</td>
-            <td>Scroll code down / up</td>
-          </tr>
+          {reviewMotionRows.map(([key, action]) => (
+            <tr key={key}>
+              <td>{key}</td>
+              <td>{action}</td>
+            </tr>
+          ))}
         </tbody>
       </table>
       {error && (
